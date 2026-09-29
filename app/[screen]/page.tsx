@@ -1,0 +1,25 @@
+import { notFound } from "next/navigation";
+import { AuthScreen, Onboarding } from "@/components/auth-screens";
+import { LegalPage } from "@/components/legal-page";
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ screen: string }>;
+}) {
+  const { screen } = await params;
+  if (
+    [
+      "signup",
+      "login",
+      "verify-email",
+      "verify-phone",
+      "forgot-password",
+      "reset-password",
+    ].includes(screen)
+  )
+    return <AuthScreen mode={screen} />;
+  if (screen === "onboarding") return <Onboarding />;
+  if (["privacy", "terms", "help"].includes(screen))
+    return <LegalPage type={screen} />;
+  notFound();
+}
