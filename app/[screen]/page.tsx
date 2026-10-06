@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AuthScreen, Onboarding } from "@/components/auth-screens";
 import { LegalPage } from "@/components/legal-page";
 export default async function Page({
@@ -7,12 +7,12 @@ export default async function Page({
   params: Promise<{ screen: string }>;
 }) {
   const { screen } = await params;
+  if (screen === "verify-phone") redirect("/app");
   if (
     [
       "signup",
       "login",
       "verify-email",
-      "verify-phone",
       "forgot-password",
       "reset-password",
     ].includes(screen)

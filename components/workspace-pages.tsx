@@ -52,7 +52,6 @@ import {
   remaining,
   initials,
   dateLabel,
-  rollingAllowance,
   DAY,
   type Post,
 } from "@/lib/domain";
@@ -124,24 +123,28 @@ export function WorkspaceScreen({ section }: { section: string }) {
               ? "This account is suspended."
               : data.access.state === "unverified"
                 ? "Finish verifying your account."
-                : "Your free trial has ended."
+                : data.access.state === "trial_used"
+                  ? "This email has already used its free trial."
+                  : "Your access has ended."
           }
           text={
             data.access.state === "suspended"
               ? "Please contact support to review your account."
-              : "Subscribe for ₦1,000/month to continue."
+              : data.access.state === "unverified"
+                ? "Check your inbox for your verification link."
+                : "Subscribe for ₦1,000/month to continue."
           }
           action={
             <Button asChild>
               <Link
                 href={
                   data.access.state === "unverified"
-                    ? "/verify-phone"
+                    ? "/verify-email"
                     : "/app/subscription"
                 }
               >
                 {data.access.state === "unverified"
-                  ? "Verify phone"
+                  ? "Verify email"
                   : "View your plan"}
                 <ArrowRight />
               </Link>
@@ -223,7 +226,7 @@ function Queue() {
           {
             label: "Your circle",
             value: data.mutuals.filter((m) => m.status === "accepted").length,
-            note: "/ 100 mutuals",
+            note: "mutuals in your circle",
             icon: Users,
           },
           {
@@ -516,7 +519,7 @@ function Mutuals() {
     <>
       <Heading
         title="Good people. Your people."
-        subtitle={`${data.mutuals.filter((m) => m.status === "accepted").length} of 100 mutuals · a circle built one connection at a time.`}
+        subtitle={`${data.mutuals.filter((m) => m.status === "accepted").length} mutuals · a circle built one connection at a time.`}
         action={
           <Button onClick={() => setDialog("mutual")}>
             <Plus />
@@ -620,18 +623,49 @@ function Mutuals() {
   );
 }
 function Posts() {
-  const { data, now } = useWorkspace();
+  const { data, now, demo } = useWorkspace();
   const [dialog, setDialog] = useState<"post" | null>(null),
-    [filter, setFilter] = useState("all");
+    [filter, setFilter] = useState("all"),
+    [page, setPage] = useState(0),
+    [remote, setRemote] = useState<{ posts: Post[]; has_more: boolean }>({
+      posts: [],
+      has_more: false,
+    }),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState(""),
+    [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (demo || !data) return;
+    let active = true;
+    async function load() {
+      setLoading(true);
+      setError("");
+      try {
+        const result = await api<{ posts: Post[]; has_more: boolean }>(
+          `posts?filter=${filter}&offset=${page * 100}`,
+        );
+        if (active) setRemote(result);
+      } catch (e) {
+        if (active) setError((e as Error).message);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [demo, data, filter, page, retry]);
   if (!data) return null;
-  const quota = rollingAllowance(data.posts, now),
-    posts = data.posts.filter(
-      (p) =>
-        filter === "all" ||
-        (filter === "active"
-          ? !p.removed_at && Date.parse(p.expires_at) > now
-          : !!p.removed_at || Date.parse(p.expires_at) <= now),
-    );
+  const posts = demo
+    ? data.posts.filter(
+        (p) =>
+          filter === "all" ||
+          (filter === "active"
+            ? !p.removed_at && Date.parse(p.expires_at) > now
+            : !!p.removed_at || Date.parse(p.expires_at) <= now),
+      )
+    : remote.posts;
   return (
     <>
       <Heading
@@ -650,26 +684,52 @@ function Posts() {
       <div className="info-box mb-7">
         <Clock3 size={18} />
         <div>
-          <b>{quota.used} of 2 posts used in the last 24 hours.</b>
+          <b>No daily post limit.</b>
           <br />
-          {quota.next
-            ? `Your next slot opens ${dateLabel(quota.next, data.profile.timezone)}.`
-            : "Share something when you have something to say. Each post stays in the queue for 24 hours."}
+          Share something when you have something to say. Each post stays in the
+          queue for 24 hours.
         </div>
       </div>
-      <Tabs value={filter} onValueChange={setFilter}>
+      <Tabs
+        value={filter}
+        onValueChange={(value) => {
+          setFilter(value);
+          setPage(0);
+        }}
+      >
         <TabsList variant="line" className="mb-5">
           <TabsTrigger value="all">All posts</TabsTrigger>
           <TabsTrigger value="active">Active</TabsTrigger>
           <TabsTrigger value="archived">Archived</TabsTrigger>
         </TabsList>
         <TabsContent value={filter}>
-          {posts.length ? (
+          {!demo && loading ? (
+            <p className="muted py-8" role="status">
+              Loading your posts…
+            </p>
+          ) : error ? (
+            <div className="form-stack py-5">
+              <p className="form-error" role="alert">
+                {error}
+              </p>
+              <Button variant="outline" onClick={() => setRetry((n) => n + 1)}>
+                Try again
+              </Button>
+            </div>
+          ) : posts.length ? (
             <PostList posts={posts} own />
           ) : (
             <Empty
-              title="Got something to share?"
-              text="Paste your latest X post and give your circle a chance to catch up."
+              title={
+                filter === "all" && page === 0
+                  ? "Got something to share?"
+                  : "No posts here yet."
+              }
+              text={
+                filter === "all" && page === 0
+                  ? "Paste your latest X post and give your circle a chance to catch up."
+                  : "Try another filter or go back to the previous page."
+              }
               action={
                 <Button
                   disabled={!data.access.allowed}
@@ -683,6 +743,25 @@ function Posts() {
           )}
         </TabsContent>
       </Tabs>
+      {!demo && (page > 0 || remote.has_more) && (
+        <div className="flex justify-between mt-5 items-center">
+          <Button
+            variant="outline"
+            disabled={page === 0 || loading}
+            onClick={() => setPage((n) => n - 1)}
+          >
+            Previous
+          </Button>
+          <span className="muted">Page {page + 1}</span>
+          <Button
+            variant="outline"
+            disabled={!remote.has_more || loading || !!error}
+            onClick={() => setPage((n) => n + 1)}
+          >
+            Next
+          </Button>
+        </div>
+      )}
       <AddDialog type={dialog} close={() => setDialog(null)} />
     </>
   );
@@ -893,7 +972,11 @@ function SettingsPage() {
           {account && (
             <div className="text-sm text-slate-500 mb-5">
               <p>{account.email}</p>
-              <p>{account.phone} · Verified phone</p>
+              <p>
+                {account.verified
+                  ? "Email verified"
+                  : "Email verification pending"}
+              </p>
             </div>
           )}
           <p>How you show up in your creator circle.</p>
@@ -1153,11 +1236,14 @@ function Subscription() {
           <div className="price">
             ₦1,000<span>/ month</span>
           </div>
-          <p>A little structure for your creator circle.</p>
+          <p>
+            A little structure for your creator circle. Fair-use rate limits
+            prevent rapid automated requests.
+          </p>
           <ul>
             {[
-              "100 mutuals in your circle",
-              "2 posts per rolling 24 hours",
+              "Unlimited mutuals",
+              "Unlimited daily posts",
               "A focused, 24-hour reading queue",
               "Private completion and history",
               "Mobile and desktop access",
@@ -1239,7 +1325,8 @@ function Subscription() {
                   value={Math.max(0, Math.min(100, ((7 - days) / 7) * 100))}
                 />
                 <p className="text-xs text-slate-500 mt-4">
-                  Your trial ends without a charge. Subscribe when you’re ready.
+                  Your trial began when your email was verified and ends without
+                  a charge. Subscribe when you’re ready.
                 </p>
               </>
             )}

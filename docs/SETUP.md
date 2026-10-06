@@ -2,11 +2,11 @@
 
 ## Supabase
 
-Create separate staging and production Supabase projects. Keep signup disabled during setup. Apply `supabase/migrations/202609180001_looplane.sql` once to a fresh project with the SQL editor or migration CLI. It requires the real Supabase auth schema; the auth fixture in tests is not production authentication.
+Create separate staging and production Supabase projects. Keep signup disabled during setup. For a fresh project, apply both migrations in filename order with the SQL editor or migration CLI. For an existing project, apply only `supabase/migrations/202610050001_email_beta.sql`; see [the update guide](EMAIL-ONLY-UPDATE.md). It requires the real Supabase auth schema; the auth fixture in tests is not production authentication.
 
-Keep `private` out of exposed API schemas and do not grant clients table access. Set the URL, publishable/anon key and server-only secret/service-role key from Project Settings. Enable email/password auth, mandatory email confirmation and phone support. Set minimum password length 12; enable leaked-password protection if supported by your plan.
+Keep `private` out of exposed API schemas and do not grant clients table access. Set the URL, publishable/anon key and server-only secret/service-role key from Project Settings. Enable email/password auth, mandatory email confirmation. Disable the Phone provider; no SMS is used. Set minimum password length 12; enable leaked-password protection if supported by your plan.
 
-Configure custom SMTP with a verified sender domain and monitoring. Configure a Supabase-supported SMS provider for Nigeria and test real delivery and sender requirements. Phone verification has an ongoing cost: set spend alerts and appropriate destination controls. This app uses authenticated `updateUser({phone})` followed by `phone_change` OTP verification; it does not create a second phone-login account.
+Configure custom SMTP with a verified sender domain and monitoring. This installation already uses Resend with `no-reply@auth.trylooplane.com`. Preserve the working sender and templates when updating. No Twilio credentials, phone OTPs, or SMS billing are needed for this email-only flow.
 
 Set Supabase Site URL to the exact HTTPS `APP_URL` and explicitly allow `/verify-email` and `/reset-password` redirects. Avoid wildcard production redirects. Customize email templates to exchange hashes on the backend:
 
@@ -21,7 +21,11 @@ Set Supabase Site URL to the exact HTTPS `APP_URL` and explicitly allow `/verify
 >
 ```
 
-Use six-digit SMS OTPs. Enable Turnstile in Supabase Auth, configure its secret there, and set the matching public `CAPTCHA_SITE_KEY` in the app. Configure exact domains. Set signup/recovery/SMS rate limits at Supabase too: the public provider API can be called directly. Neither CAPTCHA nor IP identity replaces the unique phone trial claim. Verified phone changes are not exposed in V1; define an assisted recovery process.
+Enable Cloudflare Turnstile in Supabase Auth, configure its secret there, and set the matching public `CAPTCHA_SITE_KEY` in the app. Add the app's hostnames to the Turnstile widget. Set provider signup/recovery rate limits too: Supabase's public endpoint can be called directly. Production signup fails closed if `CAPTCHA_SITE_KEY` is missing. Provider CAPTCHA configuration must also be checked; a public site key alone does not validate tokens.
+
+A new account receives seven days automatically after verified email. A retained email fingerprint prevents another trial for that email, including after account deletion. A different email may obtain another trial; email verification is not proof of a unique person. Keep existing trial/payment records and the DB HMAC secret. No invitation code or admin approval is needed.
+
+Official setup: [Supabase CAPTCHA](https://supabase.com/docs/guides/auth/auth-captcha) and [Cloudflare Turnstile widget setup](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/).
 
 ## Paystack
 

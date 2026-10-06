@@ -24,7 +24,6 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { useWorkspace } from "@/components/workspace-provider";
-import { rollingAllowance, dateLabel } from "@/lib/domain";
 export function AddDialog({
   type,
   close,
@@ -32,10 +31,9 @@ export function AddDialog({
   type: "post" | "mutual" | null;
   close: () => void;
 }) {
-  const { data, command, busy, demo, now } = useWorkspace();
+  const { data, command, busy, demo } = useWorkspace();
   const [error, setError] = useState("");
-  const post = type === "post",
-    quota = data ? rollingAllowance(data.posts, now) : { used: 0, next: null };
+  const post = type === "post";
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const values = Object.fromEntries(new FormData(e.currentTarget));
@@ -129,20 +127,10 @@ export function AddDialog({
           )}
           {post && (
             <p className="quota-note !mb-0">
-              <b>{quota.used} / 2</b> posts in the last 24 hours.
-              {quota.next && (
-                <>
-                  {" "}
-                  Next slot: {dateLabel(quota.next, data?.profile.timezone)}.
-                </>
-              )}
+              No daily post cap. Each post stays active for 24 hours.
             </p>
           )}
-          <Button
-            type="submit"
-            disabled={busy || (post && quota.used >= 2)}
-            className="w-full"
-          >
+          <Button type="submit" disabled={busy} className="w-full">
             {busy ? <LoaderCircle className="animate-spin" /> : null}
             {post ? "Add post" : "Send connection request"}
             <ArrowUpRight />

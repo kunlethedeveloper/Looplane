@@ -21,26 +21,27 @@ export function LegalPage({ type }: { type: string }) {
           </p>
           <h2>Your account and your queue</h2>
           <p>
-            Live accounts use a name, email, verified phone, username, and
-            optional X handle. Your connections can see your display name,
-            claimed X handle, and posts shared with them. Your email, phone, and
-            completion history are private.
+            Live accounts use a name, verified email, username, and optional X
+            handle. Your connections can see your display name, claimed X
+            handle, and posts shared with them. Your email and completion
+            history are private.
           </p>
           <h2>Payments and verification</h2>
           <p>
-            Authentication is handled by Supabase. Email and SMS providers
-            deliver verification messages. Paystack handles payment details;
-            Looplane stores payment references and subscription status, not card
-            numbers.
+            Authentication is handled by Supabase. Our email provider delivers
+            verification messages. Paystack handles payment details; Looplane
+            stores payment references and subscription status, not card numbers.
           </p>
           <h2>Trial protection and deletion</h2>
           <p>
-            A protected fingerprint of your verified phone prevents repeat
-            trials. Deleting your account removes your profile, posts, and
-            connections and stops recurring billing. Minimal payment, security,
-            and trial-prevention records may remain for a documented, justified
-            retention period. The final retention periods and data-controller
-            contact must be set before live registration.
+            A protected fingerprint of your verified email prevents another
+            trial using the same email. Legacy trial records may also contain
+            phone fingerprints from the previous verification flow. Deleting
+            your account removes your profile, posts, and connections and stops
+            recurring billing. Minimal payment, security, and trial-prevention
+            records may remain for a documented, justified retention period. The
+            final retention periods and data-controller contact must be set
+            before live registration.
           </p>
           <h2>Sample workspace</h2>
           <p>
@@ -66,17 +67,19 @@ export function LegalPage({ type }: { type: string }) {
           <h2>One simple plan</h2>
           <p>
             The proposed Creator plan costs ₦1,000 per month. Eligible users
-            receive one seven-day trial per verified phone. Starting a trial
-            does not authorize a charge. A recurring subscription begins only
-            after an explicitly authorized checkout. Cancellation stops future
-            renewals; already-paid access continues until the paid-through date.
+            receive one seven-day trial per verified email, starting
+            automatically when the email is verified. Starting a trial does not
+            authorize a charge. A recurring subscription begins only after an
+            explicitly authorized checkout. Cancellation stops future renewals;
+            already-paid access continues until the paid-through date.
           </p>
           <h2>Limits and completion</h2>
           <p>
-            Up to 100 accepted connections, two submitted posts per rolling 24
-            hours, and a 24-hour post lifetime from submission. Removing a post
-            does not restore its allowance. Private checkmarks record your own
-            progress and do not verify any action on X.
+            The Creator plan has no total mutual limit or daily post limit.
+            Short-term request limits and anti-abuse checks apply to protect the
+            service. Each post has a 24-hour lifetime from submission. Private
+            checkmarks record your own progress and do not verify any action on
+            X.
           </p>
         </>
       ) : (
@@ -103,11 +106,10 @@ export function LegalPage({ type }: { type: string }) {
             check your subscription page first. The operator must publish a
             support email before live launch.
           </p>
-          <h2>A number already used a trial?</h2>
+          <h2>An email already used a trial?</h2>
           <p>
-            Recover your existing account or subscribe. If your number was
-            reassigned, the operator can review the case once a support channel
-            is available.
+            Recover your existing account or subscribe. Deleting an account does
+            not create another free trial for the same email.
           </p>
         </>
       )}

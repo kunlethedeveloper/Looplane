@@ -14,7 +14,6 @@ import {
   demoWorkspace,
   parsePostUrl,
   normalizeHandle,
-  rollingAllowance,
   DAY,
   type Workspace,
 } from "@/lib/domain";
@@ -38,7 +37,6 @@ export type ClientConfig = {
 };
 export type AccountDetails = {
   email: string;
-  phone: string;
   verified: boolean;
 };
 export type AdminReport = {
@@ -151,10 +149,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         } else p.skipped_at = new Date(current).toISOString();
       } else if (op === "add_post") {
         const parsed = parsePostUrl(String(payload.url));
-        if (rollingAllowance(copy.posts, current).used >= 2)
-          throw new Error(
-            "You've reached your 2-post limit. A slot opens 24 hours after your oldest submission.",
-          );
         if (parsed.handle !== copy.profile.x_handle.toLowerCase())
           throw new Error(
             `Use a post from @${copy.profile.x_handle}. You can change your handle in Settings.`,
@@ -177,8 +171,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           throw new Error("This creator is already in your list.");
         if (handle === copy.profile.x_handle)
           throw new Error("You cannot add yourself.");
-        if (copy.mutuals.length >= 100)
-          throw new Error("Your mutual limit is 100.");
         copy.mutuals.push({
           id: sampleId(),
           user_id: sampleId(),

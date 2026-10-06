@@ -42,23 +42,9 @@ test("malicious, profile, and unsupported URLs are rejected", () => {
   ])
     assert.throws(() => d.parsePostUrl(value));
 });
-test("Nigerian phone normalization and handle validation", () => {
-  assert.equal(d.normalizePhone("0801 234 5678"), "+2348012345678");
-  assert.equal(d.normalizePhone("+234 (801) 234-5678"), "+2348012345678");
-  assert.throws(() => d.normalizePhone("2348012345678"));
+test("X handle validation", () => {
   assert.equal(d.normalizeHandle(" @Alice_ "), "alice_");
   assert.throws(() => d.normalizeHandle("@bad-name"));
-});
-test("rolling allowance expires at exactly 24 hours, including removed posts", () => {
-  const now = Date.parse("2026-09-18T10:00:00Z");
-  const posts = [
-    { created_at: new Date(now - d.DAY).toISOString() },
-    {
-      created_at: new Date(now - 1).toISOString(),
-      removed_at: new Date(now).toISOString(),
-    },
-  ];
-  assert.equal(d.rollingAllowance(posts, now).used, 1);
 });
 test("queue excludes done, skipped, removed, expired and sorts earliest expiry", () => {
   const now = Date.now(),

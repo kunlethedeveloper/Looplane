@@ -82,15 +82,6 @@ export function normalizeHandle(s: string) {
     throw new DomainError("Use 1–15 letters, numbers, or underscores.");
   return v;
 }
-export function normalizePhone(s: string) {
-  let p = s.replace(/[\s()-]/g, "");
-  if (/^0[789]\d{9}$/.test(p)) p = "+234" + p.slice(1);
-  if (!/^\+[1-9]\d{7,14}$/.test(p))
-    throw new DomainError(
-      "Enter a phone number with country code, for example +234…",
-    );
-  return p;
-}
 export function remaining(expiry: string, now: number) {
   const m = Math.max(0, Math.ceil((Date.parse(expiry) - now) / 60000));
   return !m
@@ -123,18 +114,6 @@ export function initials(name: string) {
     .map((n) => n[0])
     .join("")
     .toUpperCase();
-}
-export function rollingAllowance(posts: Post[], now: number) {
-  const recent = posts.filter((p) => Date.parse(p.created_at) > now - DAY);
-  return {
-    used: recent.length,
-    next:
-      recent.length >= 2
-        ? new Date(
-            Math.min(...recent.map((p) => Date.parse(p.created_at))) + DAY,
-          ).toISOString()
-        : null,
-  };
 }
 export function activeQueue(posts: Post[], now: number) {
   return posts

@@ -1,39 +1,48 @@
 # QA record and remaining integration tests
 
-## Automated verification
+## Verified for the email-only/unlimited update — 2026-10-06
 
-`pnpm test` runs the actual SQL migration in PGlite PostgreSQL with pgcrypto. Only Supabase's managed auth schema and JWT claims are fixtures. This checks database behavior, not actual SMS, SMTP or Paystack delivery, and not multi-connection production concurrency.
+- `pnpm test`: **45 passing automated tests**.
+- `pnpm typecheck`: passed.
+- `pnpm lint`: passed.
+- `pnpm build:next`: passed (standard Next.js production build for Vercel).
+- `node tests/http-smoke.mjs`: **passed**. This starts an isolated production server with no provider credentials and checks eight pages, signup markup, pricing, the old phone redirect and retired SMS endpoints.
+- `supabase/checks/email-unlimited-readiness.sql`: **passed**. All six setup checks report ACTION NEEDED on the old schema and PASS after the migration; the query also succeeds inside a read-only transaction.
 
-The 25 tests cover: anonymous/revoked sessions; required verification; seven-day nonrepeatable trial; server expiry; retained phone claim after deletion; consent/self/duplicate mutual rules; audience isolation; forged URL ownership; duplicate post ID; rolling quota including removal and exact boundary; recipient-only/idempotent/private completion; expiry/removal; direct-table/payment/admin privilege denial; role escalation denial; payment mismatch/deduplication/cancellation/reversal; webhook retries; 100-mutual limit; suspension/audit; atomic rate limits; timezone-based history filtering and ownership; URL/phone/handle validation; earliest-expiry ordering; raw-body HMAC verification; payment mode/reference/currency/amount/unsafe-ID rejection.
+The SQL tests execute both real application migrations in PGlite PostgreSQL with pgcrypto. Only Supabase's managed auth schema and JWT claims are fixtures. Upgrade tests seed existing active/expired/paid/phone-blocked accounts, run the migration and reapply it to verify dates and records are preserved. They also check reactivation without trial extension.
 
-Run `pnpm typecheck`, `pnpm lint`, and the production build before publishing. Both the Sites production build and standard Next.js production build passed. TypeScript and lint checks passed after clearing conflicting generated framework types. A passing build is not a substitute for provider integration tests.
+Coverage includes automatic email-only seven-day trials, denied unverified access, one email claim after account deletion, server-side expiration, private grant-function permissions, mutual consent and duplicates, 102 accepted mutuals, more than 20 pending requests, a third daily post, burst throttles, post URL ownership and uniqueness, 24-hour expiry, private/idempotent completion, account suspension, role/session authorization, billing deduplication and webhook retry records, history filtering, and post pagination beyond the 200-row dashboard snapshot.
 
-## Browser checks
+HTTP route tests execute the real API handler and core middleware, replacing only provider I/O and the Next cookie store. They exercise email-only signup data, CAPTCHA configuration/token gates, provider rejection, request throttling, email/login redirects, secure cookies, account fields, retired SMS endpoints, CSRF, missing sessions and signed password recovery. Payment validation tests cover raw-body signatures, amount/currency/mode/reference mismatches and large transaction IDs.
 
-The managed preview was inspected at desktop size and in real browser frames at 320px, 390px and 768px widths. A 3px queue overflow and non-secure-context sample-ID incompatibility were found and fixed. Narrow queue/landing/tablet pages were checked for horizontal overflow. The temporary layout harness is removed from the delivered source.
+These tests do not prove actual SMTP/CAPTCHA/Paystack delivery, Supabase production schema compatibility, or multi-connection production concurrency.
 
-Manual QA covers the landing page, queue completion/next item, post URL validation, sample post creation, mutual search/request flow, history, settings, subscription and unconfigured signup state. No real user account or payment is created in demo mode. WebMCP registration is feature-detected, but runtime validation was unavailable because the browser did not expose modelContext; it is an optional enhancement, not required for app use.
+## Browser verification status
 
-## Live integration matrix — not yet executed
+The previous version was checked at mobile and desktop widths. **The modified UI has not passed a new visual browser check in this environment.** The local browser runtime could not download a working browser, and the cloud browser could not open the local server (`ERR_BLOCKED_BY_CLIENT`). No visual-pass claim is made for this update. Run the live flow in [EMAIL-ONLY-UPDATE.md](EMAIL-ONLY-UPDATE.md) on a phone and desktop after deploying.
 
-| Area          | Required acceptance test                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Signup        | Unique username; invalid fields; generic existing-email behavior; CAPTCHA; provider signup flag                          |
-| Email         | Valid link, expired/reused link, resend cooldown, custom SMTP delivery                                                   |
-| Phone         | Nigerian delivery, wrong/expired OTP, resend limit, verified identity uniqueness                                         |
-| Login/logout  | Correct/wrong credentials, revoked/expired token, refresh rotation, logout all                                           |
-| Recovery      | Valid recovery grant, expired/reused link, rejection without recovery grant, old sessions revoked                        |
-| Trial         | Two verified accounts, same phone after deletion, exact expiry, expired-account billing/history                          |
-| Mutuals       | Self/duplicate/unknown/pending/accept/remove, both participants at 100, concurrent acceptance                            |
-| Posts         | Invalid/other-handle URL, duplicate, third rolling post, removal does not restore quota, simultaneous submissions        |
-| Queue         | Audience ownership, expiry boundary, removal/suspension, duplicate completion, next focus, X new-tab link                |
-| History       | Every filter, timezone midnight/DST, search and multiple 100-row pages                                                   |
-| Payments      | Success/failure, provider mode mismatch, spoofed callback, wrong owner, signed webhook replay/order, invoice correlation |
-| Subscription  | Renewal, failure, cancel paid-through access, expiry, management link, refund/dispute                                    |
-| Settings      | Profile/preferences, password reauth, global revocation, deletion and provider failure retry                             |
-| Admin         | Non-admin denial, suspension enforcement, audit records, dedicated admin MFA                                             |
-| Accessibility | Keyboard traps/focus, screen reader labels, contrast, zoom and reduced motion                                            |
-| Devices       | Real Safari/Chrome on phones, tablets and desktop; 320px without horizontal scrolling                                    |
-| Operations    | Backups/restore, alarms, webhook replay, retention purge, deployment rollback and realistic load                         |
+## Live integration matrix
 
-Do not label these live integration checks as passed until they have actually run against configured staging services.
+Earlier provider tests reported by the owner do not automatically validate the changed email-only flow. Recheck affected paths on the configured deployment.
+
+| Area          | Required acceptance test                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Signup        | Email-only fields; invalid input; existing-email behavior; real Turnstile success/failure; provider signup setting                   |
+| Email         | New valid link, expired/reused link, resend, verified sender delivery                                                                |
+| SMS removal   | No phone input or OTP step; old URL redirects; provider disabled; legacy SMS API returns 410                                         |
+| Login/logout  | Correct/wrong credentials, token refresh, revoked sessions, logout all                                                               |
+| Recovery      | Valid recovery link, rejection without grant, old sessions revoked                                                                   |
+| Trial         | Starts on verification; same email after deletion denied; unverified account denied; existing active/expired dates unchanged         |
+| Mutuals       | Self/duplicate/unknown/pending/accept/remove; no plan cap; concurrent acceptance; request-rate limits                                |
+| Posts         | Third daily post accepted; invalid/other-handle URL denied; duplicate retained after removal; rapid submission throttled; pagination |
+| Queue         | Audience ownership, expiry boundary, removal/suspension, duplicate completion, next focus, X new-tab link                            |
+| History       | Filters, timezone midnight/DST, search and multiple pages                                                                            |
+| Payments      | Success/failure, wrong owner/mode, signed duplicate/reordered webhooks, invoice correlation                                          |
+| Subscription  | Renewal, failure, cancellation retains paid-through access, expiry, management, refund/dispute                                       |
+| Settings      | Verified email label; preferences; password reauth; deletion and provider retry                                                      |
+| Admin         | Non-admin denial, suspension/reactivation, audited changes, dedicated admin MFA                                                      |
+| Accessibility | Keyboard focus, labels, contrast, zoom and reduced motion                                                                            |
+| Devices       | Safari/Chrome on phones and desktop; 320px layout with no horizontal scrolling                                                       |
+| Operations    | Backup/restore, alarms, replay, retention, coordinated rollback, realistic high-volume network load                                  |
+
+Do not label live integration tests as passed until they run against the configured services. Queue and mutual snapshots still load their whole current list, and per-post recipients are created synchronously; larger networks need load testing and monitoring before broad rollout.

@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  Phone,
   LoaderCircle,
   ShieldCheck,
   Users,
@@ -15,17 +14,7 @@ import {
 import { Brand } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSlot,
-} from "@/components/ui/input-otp";
-import {
-  api,
-  type ClientConfig,
-  type AccountDetails,
-} from "@/components/workspace-provider";
-import { normalizePhone } from "@/lib/domain";
+import { api, type ClientConfig } from "@/components/workspace-provider";
 import { Captcha } from "./captcha";
 const titles: Record<string, [string, string]> = {
   signup: [
@@ -35,11 +24,7 @@ const titles: Record<string, [string, string]> = {
   login: ["Welcome back.", "Your circle is right where you left it."],
   "verify-email": [
     "Check your inbox.",
-    "Verify your email to take the next step.",
-  ],
-  "verify-phone": [
-    "One quick verification.",
-    "Your phone stays private. One free trial per verified number.",
+    "Verify your email to start your seven-day trial.",
   ],
   "forgot-password": [
     "Let’s get you back in.",
@@ -54,10 +39,6 @@ export function AuthScreen({ mode }: { mode: string }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
-    [phone, setPhone] = useState(""),
-    [otp, setOtp] = useState(""),
-    [sent, setSent] = useState(false),
-    [cooldown, setCooldown] = useState(0),
     [configured, setConfigured] = useState<boolean | null>(null),
     [siteKey, setSiteKey] = useState(""),
     [captchaToken, setCaptchaToken] = useState(""),
@@ -70,10 +51,6 @@ export function AuthScreen({ mode }: { mode: string }) {
         setSiteKey(v.captchaSiteKey || "");
       })
       .catch(() => setConfigured(false));
-    if (mode === "verify-phone")
-      api<AccountDetails>("account")
-        .then((v) => setPhone(v.phone || ""))
-        .catch(() => {});
     const q = new URLSearchParams(location.search);
     if (q.get("token_hash") && !attempted.current) {
       attempted.current = true;
@@ -84,35 +61,13 @@ export function AuthScreen({ mode }: { mode: string }) {
       })
         .then((v) => {
           history.replaceState({}, "", location.pathname);
-          if (mode !== "reset-password")
-            location.assign(v.redirect || "/verify-phone");
+          if (mode !== "reset-password") location.assign(v.redirect || "/app");
           else setMessage("Link verified. You can set your new password.");
         })
         .catch((e) => setError(e.message))
         .finally(() => setBusy(false));
     }
   }, [mode]);
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = setTimeout(() => setCooldown((n) => n - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [cooldown]);
-  async function sendPhone() {
-    setError("");
-    setBusy(true);
-    try {
-      const p = normalizePhone(phone);
-      setPhone(p);
-      await api("auth/phone/send", { phone: p });
-      setSent(true);
-      setCooldown(60);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-      setCaptchaReset((n) => n + 1);
-    }
-  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
@@ -120,11 +75,6 @@ export function AuthScreen({ mode }: { mode: string }) {
     setMessage("");
     const values = Object.fromEntries(new FormData(e.currentTarget));
     try {
-      if (mode === "verify-phone") {
-        const v = await api("auth/phone/verify", { phone, token: otp });
-        if (v.redirect) location.assign(v.redirect);
-        return;
-      }
       const endpoint =
         mode === "signup"
           ? "signup"
@@ -137,7 +87,7 @@ export function AuthScreen({ mode }: { mode: string }) {
                 : "reset";
       const v = await api(`auth/${endpoint}`, { ...values, captchaToken });
       if (v.redirect) {
-        if (v.redirect) location.assign(v.redirect);
+        location.assign(v.redirect);
         return;
       }
       setMessage(
@@ -252,19 +202,6 @@ export function AuthScreen({ mode }: { mode: string }) {
                 />
               </div>
             )}
-            {mode === "signup" && (
-              <div className="field">
-                <label htmlFor="auth-phone">Phone number</label>
-                <Input
-                  id="auth-phone"
-                  name="phone"
-                  type="tel"
-                  placeholder="+234 801 234 5678"
-                  autoComplete="tel"
-                  required
-                />
-              </div>
-            )}
             {["signup", "login", "reset-password"].includes(mode) && (
               <div className="field">
                 <label htmlFor="auth-password">
@@ -296,66 +233,6 @@ export function AuthScreen({ mode }: { mode: string }) {
                 )}
               </div>
             )}
-            {mode === "verify-phone" && (
-              <>
-                <div className="field">
-                  <label htmlFor="verify-number">Phone number</label>
-                  <Input
-                    id="verify-number"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    type="tel"
-                    autoComplete="tel"
-                    placeholder="+234 801 234 5678"
-                    disabled={sent}
-                  />
-                </div>
-                {sent ? (
-                  <>
-                    <div className="field">
-                      <label htmlFor="phone-otp">
-                        Six-digit verification code
-                      </label>
-                      <InputOTP
-                        id="phone-otp"
-                        maxLength={6}
-                        value={otp}
-                        onChange={setOtp}
-                        autoComplete="one-time-code"
-                        pattern="^[0-9]*$"
-                      >
-                        <InputOTPGroup>
-                          {Array.from({ length: 6 }, (_, i) => (
-                            <InputOTPSlot
-                              className="h-12 w-11 text-lg"
-                              key={i}
-                              index={i}
-                            />
-                          ))}
-                        </InputOTPGroup>
-                      </InputOTP>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      disabled={busy || cooldown > 0}
-                      onClick={() => void sendPhone()}
-                    >
-                      {cooldown ? `Resend in ${cooldown}s` : "Resend code"}
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    type="button"
-                    onClick={() => void sendPhone()}
-                    disabled={busy || configured === false}
-                  >
-                    <Phone />
-                    {busy ? "Sending…" : "Send verification code"}
-                  </Button>
-                )}
-              </>
-            )}
             {siteKey &&
               ["signup", "login", "forgot-password", "verify-email"].includes(
                 mode,
@@ -366,37 +243,33 @@ export function AuthScreen({ mode }: { mode: string }) {
                   resetKey={captchaReset}
                 />
               )}{" "}
-            {(mode !== "verify-phone" || sent) && (
-              <Button
-                type="submit"
-                disabled={
-                  busy ||
-                  configured === false ||
-                  (!!siteKey &&
-                    [
-                      "signup",
-                      "login",
-                      "forgot-password",
-                      "verify-email",
-                    ].includes(mode) &&
-                    !captchaToken) ||
-                  (mode === "verify-phone" && otp.length !== 6)
-                }
-              >
-                {busy ? <LoaderCircle className="animate-spin" /> : null}
+            <Button
+              type="submit"
+              disabled={
+                busy ||
+                configured === false ||
+                (!!siteKey &&
+                  [
+                    "signup",
+                    "login",
+                    "forgot-password",
+                    "verify-email",
+                  ].includes(mode) &&
+                  !captchaToken)
+              }
+            >
+              {busy ? <LoaderCircle className="animate-spin" /> : null}
+              {
                 {
-                  {
-                    signup: "Create your account",
-                    login: "Log in",
-                    "forgot-password": "Send reset link",
-                    "reset-password": "Save new password",
-                    "verify-email": "Resend verification email",
-                    "verify-phone": "Verify and continue",
-                  }[mode]
-                }
-                <ArrowRight />
-              </Button>
-            )}
+                  signup: "Create your account",
+                  login: "Log in",
+                  "forgot-password": "Send reset link",
+                  "reset-password": "Save new password",
+                  "verify-email": "Resend verification email",
+                }[mode]
+              }
+              <ArrowRight />
+            </Button>
             {mode === "signup" && (
               <p className="text-xs text-slate-500 leading-relaxed">
                 By creating an account, you agree to our{" "}
@@ -459,8 +332,8 @@ export function Onboarding() {
       text: "Open a post on X. Interact if you want to. Come back and mark your private queue done, or skip it. Posts leave the queue 24 hours after submission.",
     },
     {
-      title: "Seven days to find your rhythm.",
-      text: "Your trial starts now—not when you signed up. No card, no automatic charge. One trial per verified phone number.",
+      title: "You’re ready to find your rhythm.",
+      text: "Your seven-day trial starts automatically when you verify your email. No card, no automatic charge. Add mutuals and share posts without daily plan limits.",
     },
   ];
   async function next() {
@@ -470,7 +343,7 @@ export function Onboarding() {
       if (step === 1)
         await api("command", { op: "profile", payload: { x_handle: handle } });
       if (step === 4) {
-        await api("command", { op: "trial", payload: {} });
+        await api("command", { op: "profile", payload: { onboarded: true } });
         router.push("/app");
         return;
       }
@@ -519,7 +392,7 @@ export function Onboarding() {
           onClick={() => void next()}
         >
           {busy ? <LoaderCircle className="animate-spin" /> : null}
-          {step === 4 ? "Activate my 7-day trial" : "Continue"}
+          {step === 4 ? "Go to dashboard" : "Continue"}
           <ArrowRight />
         </Button>
         {step > 0 && (

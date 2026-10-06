@@ -23,7 +23,7 @@ import {
   cancel,
   webhook,
 } from "@/server/paystack";
-import { normalizePhone, parsePostUrl, normalizeHandle } from "@/lib/domain";
+import { parsePostUrl, normalizeHandle } from "@/lib/domain";
 export const dynamic = "force-dynamic";
 const passwordSchema = z
   .string()
@@ -35,8 +35,7 @@ const signupSchema = z.object({
     .string()
     .toLowerCase()
     .regex(/^[a-z0-9_]{3,25}$/, "Use 3–25 letters, numbers, or underscores."),
-  email: z.string().email().max(254),
-  phone: z.string().transform(normalizePhone),
+  email: z.string().trim().email().max(254).toLowerCase(),
   password: passwordSchema,
 });
 async function handle(
@@ -49,6 +48,11 @@ async function handle(
       return Response.json(await webhook(req));
     if (req.method !== "GET") guardOrigin(req);
     const input = req.method === "GET" ? {} : await body(req);
+    if (path === "auth/phone/send" || path === "auth/phone/verify")
+      throw new AppError(
+        "Phone verification has been removed. Refresh the page and continue with your email address.",
+        410,
+      );
     if (path.startsWith("auth/")) {
       if (req.method !== "POST")
         throw new AppError("Use POST for account actions.", 405);
@@ -56,12 +60,24 @@ async function handle(
       const client = authClient();
       const origin = process.env.APP_URL || new URL(req.url).origin;
       if (path === "auth/signup") {
-        if (process.env.ALLOW_SIGNUPS !== "true")
+        if (
+          process.env.ALLOW_SIGNUPS !== "true" ||
+          (process.env.NODE_ENV === "production" &&
+            !process.env.CAPTCHA_SITE_KEY)
+        )
           throw new AppError(
             "New accounts are not open yet. Please check back soon.",
             503,
           );
         const p = signupSchema.parse(input);
+        if (
+          process.env.CAPTCHA_SITE_KEY &&
+          (typeof input.captchaToken !== "string" || !input.captchaToken.trim())
+        )
+          throw new AppError(
+            "Complete the security check before creating your account.",
+            422,
+          );
         await limit(req, "signup:email", p.email.toLowerCase(), 3, 3600);
         const { error } = await client.auth.signUp({
           email: p.email,
@@ -70,7 +86,6 @@ async function handle(
             data: {
               name: p.name,
               username: p.username,
-              pending_phone: p.phone,
             },
             emailRedirectTo: `${origin}/verify-email`,
             captchaToken:
@@ -111,7 +126,7 @@ async function handle(
         await saveSession(data.session);
         return Response.json({
           ok: true,
-          redirect: data.user.phone_confirmed_at ? "/app" : "/verify-phone",
+          redirect: data.user.email_confirmed_at ? "/app" : "/verify-email",
         });
       }
       if (path === "auth/forgot") {
@@ -158,46 +173,12 @@ async function handle(
         if (type === "recovery") await recoveryGrant(data.user.id);
         return Response.json({
           ok: true,
-          redirect: type === "recovery" ? "/reset-password" : "/verify-phone",
+          redirect: type === "recovery" ? "/reset-password" : "/app",
         });
       }
       const s = await session();
       await rpc(s.client, "app_session");
       await limit(req, "account:" + path, s.user.id, 10, 600);
-      if (path === "auth/phone/send") {
-        if (s.user.phone_confirmed_at)
-          throw new AppError(
-            "This account already has a verified phone number.",
-          );
-        const phone = normalizePhone(String(input.phone || ""));
-        await limit(req, "sms:phone", phone, 3, 3600);
-        const { error } = await s.client.auth.updateUser({ phone });
-        if (error)
-          throw new AppError(
-            "We couldn’t send a code. Check your number and try again later.",
-            422,
-          );
-        return Response.json({ ok: true });
-      }
-      if (path === "auth/phone/verify") {
-        const phone = normalizePhone(String(input.phone || "")),
-          token = z
-            .string()
-            .regex(/^\d{6}$/)
-            .parse(input.token);
-        const { data, error } = await s.client.auth.verifyOtp({
-          phone,
-          token,
-          type: "phone_change",
-        });
-        if (error)
-          throw new AppError(
-            "That code is invalid or has expired. Please try again.",
-            422,
-          );
-        if (data.session) await saveSession(data.session);
-        return Response.json({ ok: true, redirect: "/onboarding" });
-      }
       if (path === "auth/reset") {
         await assertRecovery(s.user.id);
         const newPassword = passwordSchema.parse(input.password);
@@ -274,12 +255,26 @@ async function handle(
     if (path === "workspace" && req.method === "GET") {
       if (!s.user.email_confirmed_at)
         return Response.json({ redirect: "/verify-email" });
-      if (!s.user.phone_confirmed_at)
-        return Response.json({ redirect: "/verify-phone" });
       const data = await rpc(s.client, "app_snapshot");
       return Response.json(data, {
         headers: { "Cache-Control": "private, no-store" },
       });
+    }
+    if (path === "posts" && req.method === "GET") {
+      const q = new URL(req.url).searchParams;
+      return Response.json(
+        await rpc(s.client, "app_posts", {
+          post_filter: z
+            .enum(["all", "active", "archived"])
+            .parse(q.get("filter") || "all"),
+          page_offset: z.coerce
+            .number()
+            .int()
+            .min(0)
+            .max(2147483647)
+            .parse(q.get("offset") || 0),
+        }),
+      );
     }
     if (path === "history" && req.method === "GET") {
       const q = new URL(req.url).searchParams;
@@ -304,8 +299,7 @@ async function handle(
     if (path === "account" && req.method === "GET")
       return Response.json({
         email: s.user.email,
-        phone: s.user.phone || s.user.user_metadata.pending_phone,
-        verified: !!s.user.phone_confirmed_at,
+        verified: !!s.user.email_confirmed_at,
       });
     if (path === "command" && req.method === "POST") {
       const op = z
@@ -325,6 +319,7 @@ async function handle(
         .parse(input.op);
       const payload = z.record(z.unknown()).parse(input.payload || {});
       if (op === "add_post") {
+        await limit(req, "post-submissions", s.user.id, 10, 60);
         const parsed = parsePostUrl(z.string().max(500).parse(payload.url));
         Object.assign(payload, {
           url: parsed.url,
@@ -338,7 +333,7 @@ async function handle(
       }
       if (op === "add_mutual") {
         payload.handle = normalizeHandle(String(payload.handle || ""));
-        await limit(req, "mutual-requests", s.user.id, 25, 86400);
+        await limit(req, "mutual-requests", s.user.id, 10, 60);
       }
       if (op === "profile") {
         for (const k of Object.keys(payload))

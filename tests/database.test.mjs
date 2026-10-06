@@ -1,46 +1,26 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { PGlite } from "@electric-sql/pglite";
-import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { database, emailMigration } from "./database-fixture.mjs";
 
-// Execute the unmodified production migration in PostgreSQL WASM, including pgcrypto.
-// Only the managed Supabase auth schema/session claims are represented by a fixture.
-const db = new PGlite({ extensions: { pgcrypto } });
+let db;
 const users = {};
 before(async () => {
-  await db.exec(`
- CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
- CREATE SCHEMA auth;
- CREATE TABLE auth.users(id uuid primary key,email text,phone text,email_confirmed_at timestamptz,phone_confirmed_at timestamptz,raw_user_meta_data jsonb);
- CREATE TABLE auth.sessions(id uuid primary key,user_id uuid references auth.users on delete cascade);
- CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('request.jwt.sub',true),'')::uuid $$;
- CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql AS $$ SELECT coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb $$;
- GRANT USAGE ON SCHEMA public,auth TO anon,authenticated,service_role;
- `);
-  await db.exec(
-    await readFile(
-      new URL(
-        "../supabase/migrations/202609180001_looplane.sql",
-        import.meta.url,
-      ),
-      "utf8",
-    ),
-  );
+  db = await database();
+  await db.exec(emailMigration);
   for (const name of ["alice", "bob", "outsider", "unverified"])
     users[name] = await createUser(name, name === "unverified" ? false : true);
 });
 after(() => db.close());
-async function createUser(name, verified = true, phone) {
+async function createUser(name, verified = true, email) {
   const id = randomUUID(),
     session = randomUUID();
   await db.query(
-    `INSERT INTO auth.users VALUES($1,$2,$3,CASE WHEN $4 THEN now() END,CASE WHEN $4 THEN now() END,$5)`,
+    `INSERT INTO auth.users VALUES($1,$2,$3,CASE WHEN $4 THEN now() END,NULL,$5)`,
     [
       id,
-      `${name}@example.test`,
-      phone || `2348${String(Object.keys(users).length).padStart(9, "0")}`,
+      email || `${name}@example.test`,
+      null,
       verified,
       JSON.stringify({ name, username: name }),
     ],
@@ -94,10 +74,7 @@ test("unverified accounts cannot activate a trial", async () => {
     /VERIFY_ACCOUNT/,
   );
 });
-test("verified trial starts once and lasts exactly seven days", async () => {
-  await command(users.alice, "trial");
-  await command(users.bob, "trial");
-  await command(users.outsider, "trial");
+test("verified email without a phone starts a trial automatically, once, for exactly seven days", async () => {
   const initial = (await snapshot(users.alice)).access;
   assert.equal(initial.state, "trialing");
   assert.equal(initial.allowed, true);
@@ -123,12 +100,17 @@ test("trial expiration is decided by database time and blocks writes", async () 
   );
 });
 test("a retained HMAC claim prevents another trial after account deletion", async () => {
-  const first = await createUser("firstphone", true, "+2348123456789");
+  const first = await createUser("firstemail", true, " Returner@Example.test ");
   await command(first, "trial");
   await db.query("DELETE FROM auth.users WHERE id=$1", [first.id]);
-  const replacement = await createUser("secondphone", true, "2348123456789");
+  const replacement = await createUser(
+    "secondemail",
+    true,
+    "returner@example.test",
+  );
   await assert.rejects(() => command(replacement, "trial"), /TRIAL_USED/);
-  assert.equal((await snapshot(replacement)).access.state, "eligible");
+  assert.equal((await snapshot(replacement)).access.state, "trial_used");
+  assert.equal((await snapshot(replacement)).access.allowed, false);
 });
 test("mutual requests require consent, reject self/duplicate, and use X handle", async () => {
   await assert.rejects(
@@ -159,7 +141,7 @@ test("posting distributes to accepted recipients and rejects forged URL ownershi
   assert.equal((await snapshot(users.alice)).queue.length, 0);
   assert.equal((await snapshot(users.outsider)).queue.length, 0);
 });
-test("rolling quota includes removed posts and duplicate IDs cannot be reused", async () => {
+test("a third daily post is allowed, but duplicate IDs cannot be reused after removal", async () => {
   await assert.rejects(
     () => command(users.alice, "add_post", post("alice", "101")),
     /duplicate key/,
@@ -169,15 +151,12 @@ test("rolling quota includes removed posts and duplicate IDs cannot be reused", 
     (p) => p.id !== postId,
   ).id;
   await command(users.alice, "remove_post", { id: second });
-  await assert.rejects(
-    () => command(users.alice, "add_post", post("alice", "103")),
-    /POST_LIMIT/,
-  );
-  await db.query(
-    "UPDATE private.posts SET created_at=now()-interval '24 hours',expires_at=now() WHERE id=$1",
-    [second],
-  );
   await command(users.alice, "add_post", post("alice", "103"));
+  assert.equal((await snapshot(users.alice)).posts.length, 3);
+  await assert.rejects(
+    () => command(users.alice, "add_post", post("alice", "102")),
+    /duplicate key/,
+  );
 });
 test("completion is recipient-only, idempotent, and private from the creator", async () => {
   await assert.rejects(
@@ -284,7 +263,7 @@ test("webhook ledger recognizes only successfully processed duplicates", async (
   await bill("event_done", payload);
   assert.equal((await bill("event", payload)).rows[0].v.processed, true);
 });
-test("100-mutual limit is enforced inside the database", async () => {
+test("a creator can request and accept more than 100 mutuals", async () => {
   const bulk = await createUser("bulkowner");
   await command(bulk, "trial");
   for (let i = 0; i < 100; i++) {
@@ -294,9 +273,26 @@ test("100-mutual limit is enforced inside the database", async () => {
       [bulk.id, peer.id],
     );
   }
-  await assert.rejects(
-    () => command(bulk, "add_mutual", { handle: "alice" }),
-    /MUTUAL_LIMIT/,
+  await command(bulk, "add_mutual", { handle: "alice" });
+  const request = (await snapshot(bulk)).mutuals.find(
+    (m) => m.handle === "alice",
+  );
+  await command(users.alice, "accept_mutual", { id: request.id });
+  assert.equal(
+    (await snapshot(bulk)).mutuals.filter((m) => m.status === "accepted")
+      .length,
+    101,
+  );
+  // Also exercise acceptance by an account that already has over 100 mutuals.
+  await command(users.bob, "add_mutual", { handle: "bulkowner" });
+  const incoming = (await snapshot(bulk)).mutuals.find(
+    (m) => m.handle === "bob",
+  );
+  await command(bulk, "accept_mutual", { id: incoming.id });
+  assert.equal(
+    (await snapshot(bulk)).mutuals.filter((m) => m.status === "accepted")
+      .length,
+    102,
   );
 });
 test("account suspension blocks writes and admin actions are audited", async () => {
@@ -334,10 +330,166 @@ test("rate limits atomically deny requests above their allowance", async () => {
     false,
   );
 });
-test('history pagination and filters stay scoped to the requesting user',async()=>{
- const history=await acting(users.bob,'SELECT public.app_history($1,$2,$3) AS v',['today','alice',0]);
- assert.equal(history.posts.length,1);assert.equal(history.has_more,false);
- assert.equal((await acting(users.alice,'SELECT public.app_history() AS v')).posts.length,0);
- assert.equal((await acting(users.bob,'SELECT public.app_history($1,$2,$3) AS v',['yesterday','',0])).posts.length,0);
- await assert.rejects(()=>acting(users.bob,'SELECT public.app_history($1,$2,$3) AS v',['all','',0]),/INVALID_REQUEST/);
+test("history pagination and filters stay scoped to the requesting user", async () => {
+  const history = await acting(
+    users.bob,
+    "SELECT public.app_history($1,$2,$3) AS v",
+    ["today", "alice", 0],
+  );
+  assert.equal(history.posts.length, 1);
+  assert.equal(history.has_more, false);
+  assert.equal(
+    (await acting(users.alice, "SELECT public.app_history() AS v")).posts
+      .length,
+    0,
+  );
+  assert.equal(
+    (
+      await acting(users.bob, "SELECT public.app_history($1,$2,$3) AS v", [
+        "yesterday",
+        "",
+        0,
+      ])
+    ).posts.length,
+    0,
+  );
+  await assert.rejects(
+    () =>
+      acting(users.bob, "SELECT public.app_history($1,$2,$3) AS v", [
+        "all",
+        "",
+        0,
+      ]),
+    /INVALID_REQUEST/,
+  );
+});
+
+test("email confirmation activates access; metadata and onboarding cannot start an unverified trial", async () => {
+  const pending = await createUser("pendingemail", false);
+  await command(pending, "profile", { onboarded: true, trial: true });
+  assert.equal((await snapshot(pending)).access.state, "unverified");
+  await db.query(
+    "UPDATE auth.users SET email_confirmed_at=clock_timestamp() WHERE id=$1",
+    [pending.id],
+  );
+  const original = (await snapshot(pending)).access;
+  assert.equal(original.state, "trialing");
+  await db.query(
+    "UPDATE auth.users SET email_confirmed_at=clock_timestamp() WHERE id=$1",
+    [pending.id],
+  );
+  await command(pending, "profile", { onboarded: true });
+  assert.equal((await snapshot(pending)).access.ends_at, original.ends_at);
+  assert.equal(
+    (
+      await db.query(
+        "SELECT count(*)::int AS n FROM private.product_events WHERE user_id=$1 AND event_name='trial'",
+        [pending.id],
+      )
+    ).rows[0].n,
+    1,
+  );
+  await command(pending, "billing_check"); // No phone is needed for checkout.
+});
+
+test("rapid posting is rate-limited without imposing a daily post cap", async () => {
+  const author = await createUser("rapidposter");
+  for (let i = 0; i < 10; i++)
+    await command(author, "add_post", post("rapidposter", String(5000 + i)));
+  await assert.rejects(
+    () => command(author, "add_post", post("rapidposter", "5010")),
+    /RATE_LIMIT/,
+  );
+  await db.query(
+    "UPDATE private.rate_limits SET window_start=now()-interval '61 seconds' WHERE key=$1",
+    [`post_submit:${author.id}`],
+  );
+  await command(author, "add_post", post("rapidposter", "5010"));
+  assert.equal((await snapshot(author)).posts.length, 11);
+});
+
+test("connection request rate limits remain, but there is no 20-pending or daily request cap", async () => {
+  const owner = await createUser("requestsender");
+  for (let i = 0; i < 26; i++) {
+    if (i > 0 && i % 10 === 0) {
+      await assert.rejects(
+        () => command(owner, "add_mutual", { handle: `peer${i}` }),
+        /RATE_LIMIT/,
+      );
+      await db.query(
+        "UPDATE private.rate_limits SET window_start=now()-interval '61 seconds' WHERE key=$1",
+        [`mutual_request:${owner.id}`],
+      );
+    }
+    await command(owner, "add_mutual", { handle: `peer${i}` });
+  }
+  assert.equal((await snapshot(owner)).mutuals.length, 26);
+});
+
+test("email trial claims and the grant helper are inaccessible to ordinary accounts", async () => {
+  await assert.rejects(
+    () => acting(users.alice, "SELECT * FROM private.trial_email_claims"),
+    /permission denied/,
+  );
+  await assert.rejects(
+    () =>
+      acting(users.alice, "SELECT private.ensure_email_trial($1) AS v", [
+        users.bob.id,
+      ]),
+    /permission denied/,
+  );
+  await assert.rejects(
+    () =>
+      acting(
+        users.alice,
+        "SELECT private.email_trial_key('x@example.test') AS v",
+      ),
+    /permission denied/,
+  );
+  const claims = (
+    await db.query("SELECT email_hmac FROM private.trial_email_claims")
+  ).rows;
+  assert.ok(claims.length > 0);
+  assert.ok(claims.every((c) => /^[a-f0-9]{64}$/.test(c.email_hmac)));
+});
+
+test("own post pagination reaches older submissions beyond the snapshot and stays private", async () => {
+  const author = await createUser("pageauthor");
+  // Seed a realistic archive, then exercise the same authenticated RPC used by My Posts.
+  for (let i = 0; i < 205; i++) {
+    await db.query(
+      "INSERT INTO private.posts(creator_id,x_id,url,created_at,expires_at) VALUES($1,$2,$3,now()-interval '2 days'+make_interval(secs=>$4),now()-interval '1 day'+make_interval(secs=>$4))",
+      [
+        author.id,
+        String(10000 + i),
+        `https://x.com/pageauthor/status/${10000 + i}`,
+        i,
+      ],
+    );
+  }
+  const page = (who, filter, offset) =>
+    acting(who, "SELECT public.app_posts($1,$2) AS v", [filter, offset]);
+  const first = await page(author, "all", 0),
+    second = await page(author, "archived", 100),
+    last = await page(author, "all", 200);
+  assert.equal(first.posts.length, 100);
+  assert.equal(first.has_more, true);
+  assert.equal(second.posts.length, 100);
+  assert.equal(second.has_more, true);
+  assert.equal(last.posts.length, 5);
+  assert.equal(last.has_more, false);
+  assert.equal(
+    new Set([...first.posts, ...second.posts, ...last.posts].map((p) => p.id))
+      .size,
+    205,
+  );
+  assert.equal((await page(author, "active", 0)).posts.length, 0);
+  assert.ok(
+    (await page(users.alice, "all", 0)).posts.every(
+      (p) => p.creator_id === users.alice.id,
+    ),
+  );
+  await assert.rejects(() => page(null, "all", 0), /AUTH_REQUIRED/);
+  await assert.rejects(() => page(author, "forged", 0), /INVALID_REQUEST/);
+  await assert.rejects(() => page(author, "all", -1), /INVALID_REQUEST/);
 });

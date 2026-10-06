@@ -1,8 +1,8 @@
 # Looplane
 
-A focused reading queue for X creators. **₦1,000/month · 7-day trial · 100 mutuals · 2 posts per rolling 24 hours.**
+A focused reading queue for X creators. **₦1,000/month · 7-day trial · Unlimited mutuals · No daily post cap.**
 
-The application includes an interactive sample workspace and real backend integrations. **The review deployment uses sample data. Live accounts, email/SMS delivery, and billing require provider configuration and live integration QA. Complete the launch checklist before taking customer payments.**
+The application includes an interactive sample workspace and real backend integrations. **Production uses verified email, automatic seven-day trials and Paystack billing. The demo uses sample data. Complete provider configuration and the launch checklist before taking customer payments.**
 
 ## Product
 
@@ -12,7 +12,7 @@ Completion records are personal reading progress, not proof of likes, replies, o
 
 ## Stack
 
-Next.js App Router, React, TypeScript, Tailwind and shadcn/Radix; PostgreSQL and Supabase Auth; an isolated Paystack adapter. Sites/Vinext runs the private review deployment; standard Next.js scripts support a commercial Next.js host. Tests use Node's test runner and PGlite to execute the actual SQL migration with pgcrypto. No Redis, microservices, or X API is required.
+Next.js App Router, React, TypeScript, Tailwind and shadcn/Radix; PostgreSQL and Supabase Auth; an isolated Paystack adapter. Sites/Vinext runs the private review deployment; standard Next.js scripts support a commercial Next.js host. Tests use Node's test runner and PGlite to execute the actual SQL migrations with pgcrypto. No Redis, microservices, or X API is required.
 
 ## Local development
 
@@ -46,11 +46,11 @@ Keep the supplied Sites `dev`, `build`, and hosting helpers for managed review p
 | `app/api/[...path]/route.ts`                       | HTTP boundary, validation, CSRF and throttles                              |
 | `components/workspace-*`                           | UI, forms and client state                                                 |
 | `components/ui/`                                   | Accessible component catalog                                               |
-| `lib/domain.ts`                                    | Validation, display helpers, rolling quota and sample fixtures             |
+| `lib/domain.ts`                                    | Validation, display helpers, expiry helpers and sample fixtures            |
 | `server/core.ts`                                   | Auth sessions, cookies, database RPC and errors                            |
 | `server/paystack.ts`                               | Payment integration and webhook processing                                 |
 | `server/payment-validation.ts`                     | Raw-body signatures and transaction validation                             |
-| `supabase/migrations/`                             | PostgreSQL constraints, authorization, quotas, trials and ledger           |
+| `supabase/migrations/`                             | PostgreSQL constraints, authorization, entitlements, trials and ledger     |
 | `tests/`                                           | Domain, payment-validation and actual SQL tests                            |
 | `docs/`                                            | Setup, API, architecture, design and launch/QA checklists                  |
 | `.openai/`, `build/`, `scripts/`, `vite.config.ts` | Sites support                                                              |
@@ -62,3 +62,7 @@ The starter's unused `db/`, `drizzle/` and `examples/d1/` are not application pe
 Follow [SETUP.md](docs/SETUP.md) and [LAUNCH-CHECKLIST.md](docs/LAUNCH-CHECKLIST.md). See [.env.example](.env.example), [API.md](docs/API.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md), [DESIGN.md](docs/DESIGN.md), and [QA.md](docs/QA.md).
 
 Keep `ALLOW_SIGNUPS=false` until setup and QA are complete. Also disable signup at Supabase while closed; an app flag alone cannot disable a provider's direct public endpoint.
+
+## Update an existing Looplane installation
+
+Follow [EMAIL-ONLY-UPDATE.md](docs/EMAIL-ONLY-UPDATE.md). Apply the new migration to your existing database; do not recreate the original schema. This update removes SMS, starts trials after email verification, and removes Creator plan caps. Existing trial and payment dates are preserved.

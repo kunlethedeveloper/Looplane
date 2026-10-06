@@ -174,7 +174,7 @@ export default function Landing() {
               {
                 icon: Link2,
                 title: "Drop in your latest post",
-                text: "Paste your X link. Share up to two posts in 24 hours with your connected mutuals.",
+                text: "Paste your X link. Share with your connected mutuals, without a daily post cap.",
               },
               {
                 icon: ListChecks,
@@ -212,7 +212,10 @@ export default function Landing() {
           <div>
             <Waypoints />
             <h3>A circle that feels like yours</h3>
-            <p>Up to 100 mutuals. Simple connections, without the noise.</p>
+            <p>
+              Grow your circle without a mutual limit. Every connection is by
+              consent.
+            </p>
           </div>
         </section>
         <section id="pricing" className="marketing-section pricing-section">
@@ -239,8 +242,8 @@ export default function Landing() {
             <p>For creators who care about their circle.</p>
             <ul>
               {[
-                "Up to 100 mutuals",
-                "2 post submissions per rolling 24 hours",
+                "Unlimited mutuals",
+                "Unlimited daily posts",
                 "Your personal 24-hour queue",
                 "Private completion tracking and history",
                 "A workspace that works on every screen",
@@ -256,7 +259,10 @@ export default function Landing() {
                 Start your free trial <ArrowUpRight />
               </Link>
             </Button>
-            <small>No card to start. Cancel renewal anytime.</small>
+            <small>
+              No card to start. Fair-use rate limits apply. Cancel renewal
+              anytime.
+            </small>
           </div>
         </section>
         <section id="faq" className="marketing-section faq-section">
@@ -276,8 +282,8 @@ export default function Landing() {
                 "Your completion history is private. A checkmark records your own progress; it does not verify an action on X.",
               ],
               [
-                "Why do I need to verify my phone?",
-                "Verified email and phone help keep accounts secure and limit repeat free trials. Your phone number is never shown to your mutuals.",
+                "When does my free trial start?",
+                "Your seven-day trial starts automatically after email verification. No phone number or card is required. Each email can receive one trial.",
               ],
               [
                 "When does a post expire?",

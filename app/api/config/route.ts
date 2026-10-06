@@ -9,7 +9,10 @@ export async function GET() {
         process.env.APP_URL &&
         (process.env.SECURITY_HMAC_KEY || "").length >= 32
       ),
-      signupsEnabled: process.env.ALLOW_SIGNUPS === "true",
+      signupsEnabled:
+        process.env.ALLOW_SIGNUPS === "true" &&
+        (process.env.NODE_ENV !== "production" ||
+          !!process.env.CAPTCHA_SITE_KEY),
       payments: !!(
         process.env.PAYSTACK_SECRET_KEY &&
         process.env.PAYSTACK_CREATOR_PLAN_CODE

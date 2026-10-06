@@ -102,14 +102,13 @@ const errors: Record<string, string> = {
   AUTH_REQUIRED: "Your session has expired. Please log in again.",
   ACCESS_EXPIRED:
     "Your access has expired. Subscribe for ₦1,000/month to continue.",
-  VERIFY_ACCOUNT: "Verify your email and phone number first.",
+  VERIFY_ACCOUNT: "Verify your email address first.",
   TRIAL_USED:
-    "This phone number has already used a free trial. You can subscribe or recover your previous account.",
+    "This email has already used a free trial. You can subscribe or recover your previous account.",
   POST_LIMIT:
-    "You've reached your 2-post daily limit. You can add another post when your rolling 24-hour limit resets.",
-  MUTUAL_LIMIT: "Your mutual limit is 100. Remove a mutual to add another.",
-  PENDING_LIMIT:
-    "You have 20 pending requests. Wait for a response before sending more.",
+    "Your account's post allowance has been reached. Please check your plan.",
+  MUTUAL_LIMIT:
+    "Your account's mutual allowance has been reached. Please check your plan.",
   MEMBER_NOT_FOUND:
     "This creator is not on Looplane yet. Ask them to create an account, then add their X handle.",
   SELF_MUTUAL: "You cannot add yourself as a mutual.",
