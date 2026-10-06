@@ -1,13 +1,18 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { database, emailMigration } from "./database-fixture.mjs";
+import {
+  database,
+  emailMigration,
+  transferMigration,
+} from "./database-fixture.mjs";
 
 let db;
 const users = {};
 before(async () => {
   db = await database();
   await db.exec(emailMigration);
+  await db.exec(transferMigration);
   for (const name of ["alice", "bob", "outsider", "unverified"])
     users[name] = await createUser(name, name === "unverified" ? false : true);
 });

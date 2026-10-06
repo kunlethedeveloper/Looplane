@@ -44,6 +44,10 @@ export type Workspace = {
     status: string;
     next_billing_at?: string | null;
     cancel_at_period_end?: boolean;
+    has_card_subscription?: boolean;
+    auto_renews?: boolean;
+    manual_access?: boolean;
+    pending_transfer_reference?: string | null;
   };
   notices: { id: string; title: string; created_at: string }[];
 };

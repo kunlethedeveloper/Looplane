@@ -2,7 +2,7 @@
 
 ## Supabase
 
-Create separate staging and production Supabase projects. Keep signup disabled during setup. For a fresh project, apply both migrations in filename order with the SQL editor or migration CLI. For an existing project, apply only `supabase/migrations/202610050001_email_beta.sql`; see [the update guide](EMAIL-ONLY-UPDATE.md). It requires the real Supabase auth schema; the auth fixture in tests is not production authentication.
+Create separate staging and production Supabase projects. Keep signup disabled during setup. For a fresh project, apply all three migrations in filename order with the SQL editor or migration CLI. Existing installations should apply only migrations not already installed: first [the email update](EMAIL-ONLY-UPDATE.md), then [the bank-transfer update](BANK-TRANSFER-UPDATE.md). Apply `202610060001_bank_transfer.sql` before deploying the transfer UI/backend. It requires the real Supabase auth schema; the auth fixture in tests is not production authentication.
 
 Keep `private` out of exposed API schemas and do not grant clients table access. Set the URL, publishable/anon key and server-only secret/service-role key from Project Settings. Enable email/password auth, mandatory email confirmation. Disable the Phone provider; no SMS is used. Set minimum password length 12; enable leaked-password protection if supported by your plan.
 
@@ -29,11 +29,13 @@ Official setup: [Supabase CAPTCHA](https://supabase.com/docs/guides/auth/auth-ca
 
 ## Paystack
 
-Activate and verify your own business account. Start in test mode. Create a **monthly Creator plan for NGN 100000 kobo (₦1,000)**. Set `PAYSTACK_SECRET_KEY` and matching `PAYSTACK_CREATOR_PLAN_CODE`. V1 uses recurring card checkout; card details never enter our application.
+Activate and verify your own business account. Start in test mode. Create a **monthly Creator plan for ₦1,000** (enter `1000` in the dashboard's NGN amount field; the API uses `100000` kobo). Set `PAYSTACK_SECRET_KEY` and matching `PAYSTACK_CREATOR_PLAN_CODE`. Cards use that plan for automatic monthly renewal. Bank transfer uses a separate one-time checkout with `channels: ["bank_transfer"]` and no provider plan. Bank/card details stay with Paystack. No new environment variable or second Paystack plan is needed.
 
 Set `https://YOUR_DOMAIN/api/webhooks/paystack` as webhook URL in the matching environment. It must be publicly reachable without the private review site's owner gateway. The callback is `/app/subscription`. Configure provider subscription/customer emails.
 
 The backend verifies exact raw-body signatures and independently verifies transactions. Renewal invoices must correlate to those transactions. Failed payments grant no extra time. Failed webhook processing remains in `private.webhook_events` and returns failure so Paystack can retry. Monitor and replay delayed events through provider tools; do not grant access from screenshots or frontend success callbacks.
+
+Transfer access starts at verified payment time and lasts one calendar month in UTC, or is added after existing paid time on early renewal. An active free trial is not another paid period. Transfer renewals are manual. Cancel card renewal before switching to transfer; starting a new recurring card subscription while prepaid transfer access remains is blocked to avoid overlapping charges. Read the update guide for pending transfers, refunds and live-provider tests. Enable Pay with Transfer for your eligible Nigerian Paystack account; channel availability must be checked in real checkout.
 
 Test real test-mode checkout, renewal, failure, cancellation, duplicate/reordered events, refund and account deletion with billing. Paystack states failed subscription charges are not automatically retried; explain card-update/recovery through subscription management. Delayed invoice reconciliation currently needs an operator. Official references: [transactions](https://paystack.com/docs/api/transaction/), [subscriptions](https://paystack.com/docs/payments/subscriptions/), [webhooks](https://paystack.com/docs/payments/webhooks/).
 

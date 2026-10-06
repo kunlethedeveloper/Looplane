@@ -126,7 +126,17 @@ function fixture(overrides = {}) {
               }),
             };
           if (name === "@/server/paystack")
-            return { webhook: async () => ({ ok: true }) };
+            return {
+              webhook: async () => ({ ok: true }),
+              checkout: async (...args) => {
+                calls.push({ name: "checkout", args });
+                return { url: "https://checkout.paystack.com/test-checkout" };
+              },
+              verifyPayment: async (...args) => {
+                calls.push({ name: "verifyPayment", args });
+                return { ok: true };
+              },
+            };
           if (["@/lib/domain", "../lib/domain"].includes(name))
             return load("lib/domain");
           if (name === "./payment-validation")
@@ -164,6 +174,52 @@ const signup = {
   password: "long-test-password",
   captchaToken: "test-token",
 };
+
+test("checkout accepts only supported methods and uses session identity rather than posted ownership or price", async () => {
+  const f = fixture();
+  const result = await f.request("billing/checkout", {
+    paymentKind: "transfer",
+    user_id: "forged",
+    amount: 1,
+    email: "forged@example.test",
+  });
+  assert.equal(result.response.status, 200);
+  const args = f.calls.find((c) => c.name === "checkout").args;
+  assert.deepEqual([...args], ["test-user", "alice@example.test", "transfer"]);
+  assert.equal(
+    f.calls.some(
+      (c) => c.name === "app_command" && c.args.operation === "billing_check",
+    ),
+    true,
+  );
+  const bad = await f.request("billing/checkout", { paymentKind: "cash" });
+  assert.equal(bad.response.status, 422);
+  const foreign = await f.request(
+    "billing/checkout",
+    { paymentKind: "transfer" },
+    "https://other.test",
+  );
+  assert.equal(foreign.response.status, 403);
+  f.cookies.clear();
+  const anonymous = await f.request("billing/checkout", {
+    paymentKind: "transfer",
+  });
+  assert.equal(anonymous.response.status, 401);
+  assert.equal(f.calls.filter((c) => c.name === "checkout").length, 1);
+});
+
+test("payment verification always binds the reference to the authenticated account", async () => {
+  const f = fixture();
+  const r = await f.request("billing/verify", {
+    reference: "ll-example",
+    user_id: "forged",
+  });
+  assert.equal(r.response.status, 200);
+  assert.deepEqual(
+    [...f.calls.find((c) => c.name === "verifyPayment").args],
+    ["ll-example", "test-user"],
+  );
+});
 
 test("email-only signup submits only approved metadata and leaves verification to email", async () => {
   const f = fixture();

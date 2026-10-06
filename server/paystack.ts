@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { AppError, billing } from "./core";
 import {
   validateCharge,
+  validateTransfer,
   validSignature,
   type VerifiedCharge,
 } from "./payment-validation";
@@ -41,6 +42,15 @@ function planCode() {
   if (!code) throw new AppError("The Creator plan is not configured yet.", 503);
   return code;
 }
+function providerMode() {
+  const value = key();
+  if (value.startsWith("sk_live_")) return "live";
+  if (value.startsWith("sk_test_")) return "test";
+  throw new AppError(
+    "Payment configuration is incomplete. No payment was started.",
+    503,
+  );
+}
 export async function paystack<T = Record<string, string>>(
   path: string,
   data?: unknown,
@@ -62,20 +72,36 @@ export async function paystack<T = Record<string, string>>(
     );
   return result.data;
 }
-export async function checkout(userId: string, email: string) {
-  const plan = await paystack<PlanRecord>(
-    `/plan/${encodeURIComponent(planCode())}`,
-  );
-  if (
-    plan.amount !== 100000 ||
-    plan.currency !== "NGN" ||
-    plan.interval !== "monthly"
-  )
+export async function checkout(
+  userId: string,
+  email: string,
+  paymentKind: "subscription" | "transfer" = "subscription",
+) {
+  const mode = providerMode();
+  if (paymentKind === "subscription") {
+    const plan = await paystack<PlanRecord>(
+      `/plan/${encodeURIComponent(planCode())}`,
+    );
+    if (
+      plan.amount !== 100000 ||
+      plan.currency !== "NGN" ||
+      plan.interval !== "monthly"
+    )
+      throw new AppError(
+        "The configured payment plan is incorrect. No payment was started.",
+        503,
+      );
+  }
+  const intent = await billing("prepare", {
+    user_id: userId,
+    payment_kind: paymentKind,
+    provider_mode: mode,
+  });
+  if (intent.payment_kind !== paymentKind || intent.provider_mode !== mode)
     throw new AppError(
-      "The configured payment plan is incorrect. No payment was started.",
+      "The payment update is not installed yet. No payment was started.",
       503,
     );
-  const intent = await billing("prepare", { user_id: userId });
   if (intent.url) return { url: intent.url };
   const origin = process.env.APP_URL;
   if (!origin) throw new AppError("Checkout is not configured yet.", 503);
@@ -83,9 +109,9 @@ export async function checkout(userId: string, email: string) {
     email,
     amount: 100000,
     currency: "NGN",
-    plan: planCode(),
+    ...(paymentKind === "subscription" ? { plan: planCode() } : {}),
     reference: intent.reference,
-    channels: ["card"],
+    channels: [paymentKind === "transfer" ? "bank_transfer" : "card"],
     callback_url: `${origin}/app/subscription`,
   });
   if (!p.authorization_url?.startsWith("https://checkout.paystack.com/"))
@@ -111,7 +137,13 @@ export async function verifyPayment(
   const charge = await paystack<VerifiedCharge>(
     `/transaction/verify/${encodeURIComponent(reference)}`,
   );
-  validateCharge(charge, reference, key().startsWith("sk_live_"));
+  if (["pending", "ongoing", "processing", "queued"].includes(charge.status))
+    throw new AppError(
+      "Payment is not confirmed yet. If you have already paid, wait a moment and check again. Do not pay again.",
+      409,
+    );
+  const mode = providerMode();
+  validateCharge(charge, reference, mode === "live");
   const mapping = await billing("lookup", {
     reference,
     customer_code: charge.customer.customer_code,
@@ -121,6 +153,31 @@ export async function verifyPayment(
     (expectedUserId && mapping.user_id !== expectedUserId)
   )
     throw new AppError("This payment does not belong to your account.", 403);
+  if (
+    mapping.checkout?.provider_mode &&
+    mapping.checkout.provider_mode !== mode
+  )
+    throw new AppError(
+      "This payment belongs to a different payment environment.",
+      409,
+    );
+  if (mapping.checkout?.payment_kind === "transfer") {
+    validateTransfer(charge);
+    if (mapping.already_processed) return { ok: true };
+    await billing("complete_transfer", {
+      user_id: mapping.user_id,
+      transaction_id: String(charge.id),
+      reference,
+      amount: charge.amount,
+      currency: charge.currency,
+      paid_at: charge.paid_at,
+      channel: charge.channel,
+      provider_mode: mode,
+    });
+    return { ok: true };
+  }
+  if (charge.channel === "bank_transfer")
+    throw new AppError("This transfer has no matching Looplane transfer checkout. Please contact support if you were charged.", 409);
   if (mapping.already_processed) return { ok: true };
   if (
     mapping.billing?.customer_code &&
@@ -203,6 +260,7 @@ export async function verifyPayment(
       409,
     );
   await billing("complete", {
+    provider_mode: mode,
     user_id: mapping.user_id,
     transaction_id: String(charge.id),
     reference,

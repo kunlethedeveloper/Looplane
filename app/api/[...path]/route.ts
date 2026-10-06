@@ -356,11 +356,16 @@ async function handle(
     if (path.startsWith("billing/") && req.method === "POST") {
       await limit(req, "billing", s.user.id, 10, 600);
       if (path === "billing/checkout") {
+        const paymentKind = z
+          .enum(["subscription", "transfer"])
+          .parse(input.paymentKind || "subscription");
         await rpc(s.client, "app_command", {
           operation: "billing_check",
           payload: {},
         });
-        return Response.json(await checkout(s.user.id, s.user.email!));
+        return Response.json(
+          await checkout(s.user.id, s.user.email!, paymentKind),
+        );
       }
       if (path === "billing/verify")
         return Response.json(

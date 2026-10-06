@@ -13,10 +13,17 @@ export const emailMigration = await readFile(
   ),
   "utf8",
 );
+export const transferMigration = await readFile(
+  new URL(
+    "../supabase/migrations/202610060001_bank_transfer.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
 export async function database() {
   const db = new PGlite({ extensions: { pgcrypto } });
   // Only Supabase's managed auth schema and session claims are represented by a fixture.
-  // Both application migrations execute unchanged inside PostgreSQL WASM.
+  // Application migrations execute unchanged inside PostgreSQL WASM.
   await db.exec(`
     CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth;

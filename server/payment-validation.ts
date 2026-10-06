@@ -15,6 +15,7 @@ export type VerifiedCharge = {
   currency: string;
   domain: string;
   paid_at: string;
+  channel?: string;
   customer: { id: number; customer_code: string };
   authorization?: { authorization_code?: string };
   plan_object?: { plan_code?: string; id?: number };
@@ -45,4 +46,16 @@ export function validSignature(raw: string, signature: string, key: string) {
   if (!/^[a-f0-9]{128}$/i.test(signature)) return false;
   const expected = createHmac("sha512", key).update(raw).digest();
   return timingSafeEqual(expected, Buffer.from(signature, "hex"));
+}
+
+export function validateTransfer(d: VerifiedCharge) {
+  const plan =
+    d.plan_object?.plan_code ||
+    (typeof d.plan === "object" ? d.plan?.plan_code : d.plan);
+  if (d.channel !== "bank_transfer" || plan) {
+    throw new PaymentValidationError(
+      "This payment does not match your bank-transfer checkout. Please contact support if you were charged.",
+      409,
+    );
+  }
 }

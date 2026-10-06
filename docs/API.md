@@ -20,7 +20,7 @@ Paths are rooted at `/api`. All state changes use POST JSON and require an Origi
 | GET `/history?period=7&q=&offset=0` | period=today/yesterday/7/30, search <=80 characters; 100-row pages and has_more                    |
 | GET `/posts?filter=all&offset=0`    | Own posts; filter=all/active/archived; 100-row pages plus has_more                                 |
 | POST `/command`                     | `{op,payload}`; ownership/entitlement enforced in PostgreSQL                                       |
-| POST `/billing/checkout`            | Empty object; hosted Creator checkout URL                                                          |
+| POST `/billing/checkout`            | `{paymentKind: "subscription" \| "transfer"}`; default subscription for compatibility; server-owned NGN amount and user identity |
 | POST `/billing/verify`              | reference; verifies ownership and provider payment                                                 |
 | POST `/billing/manage`              | Empty object; provider management URL                                                              |
 | POST `/billing/cancel`              | Empty object; cancel future renewal                                                                |

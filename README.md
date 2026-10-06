@@ -66,3 +66,5 @@ Keep `ALLOW_SIGNUPS=false` until setup and QA are complete. Also disable signup 
 ## Update an existing Looplane installation
 
 Follow [EMAIL-ONLY-UPDATE.md](docs/EMAIL-ONLY-UPDATE.md). Apply the new migration to your existing database; do not recreate the original schema. This update removes SMS, starts trials after email verification, and removes Creator plan caps. Existing trial and payment dates are preserved.
+
+Then follow [BANK-TRANSFER-UPDATE.md](docs/BANK-TRANSFER-UPDATE.md) to add verified bank transfers with manual monthly renewal alongside automatic card subscriptions. Apply the transfer migration before deploying its application code. Existing branding and trial dates are unchanged.

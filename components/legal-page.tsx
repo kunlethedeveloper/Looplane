@@ -73,6 +73,14 @@ export function LegalPage({ type }: { type: string }) {
             explicitly authorized checkout. Cancellation stops future renewals;
             already-paid access continues until the paid-through date.
           </p>
+          <p>
+            Bank transfer is a separate, one-time payment of ₦1,000 for one
+            calendar month. It does not authorize automatic renewal. Access is
+            added after Paystack confirms the payment. Early transfer renewals
+            keep any remaining paid time. Calendar months are calculated in UTC
+            and clamp to the last day of shorter months. You can renew manually
+            from your subscription page.
+          </p>
           <h2>Limits and completion</h2>
           <p>
             The Creator plan has no total mutual limit or daily post limit.

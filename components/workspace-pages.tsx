@@ -22,6 +22,8 @@ import {
   LockKeyhole,
   LoaderCircle,
   Inbox,
+  CreditCard,
+  Landmark,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -1180,9 +1182,11 @@ function Subscription() {
   const { data, demo, refresh, now } = useWorkspace();
   const [pending, setPending] = useState(false),
     [error, setError] = useState("");
+  const verificationRef = useRef<string | null>(null);
   useEffect(() => {
     const reference = new URLSearchParams(location.search).get("reference");
-    if (reference && !demo) {
+    if (reference && !demo && verificationRef.current !== reference) {
+      verificationRef.current = reference;
       queueMicrotask(() => setPending(true));
       api("billing/verify", { reference })
         .then(() => refresh())
@@ -1191,7 +1195,7 @@ function Subscription() {
     }
   }, [demo, refresh]);
   if (!data) return null;
-  async function payment(op: string) {
+  async function payment(op: string, payload: Record<string, unknown> = {}) {
     if (demo) {
       toast.info(
         "Create your account to start a trial. Demo mode never takes a payment.",
@@ -1201,13 +1205,17 @@ function Subscription() {
     setPending(true);
     setError("");
     try {
-      const v = await api(`billing/${op}`, {});
+      const v = await api(`billing/${op}`, payload);
       if (v.url) {
         location.assign(v.url);
         return;
       }
       await refresh();
-      toast.success("Billing updated.");
+      toast.success(
+        op === "verify"
+          ? "Payment confirmed. Your access is up to date."
+          : "Billing updated.",
+      );
     } catch (e) {
       setError((e as Error).message);
       if (op === "cancel") throw e;
@@ -1216,6 +1224,11 @@ function Subscription() {
     }
   }
   const paid = data.access.state === "paid",
+    manualAccess = !!data.billing.manual_access,
+    hasCard = data.billing.has_card_subscription ?? (paid && !manualAccess),
+    autoRenews =
+      data.billing.auto_renews ??
+      (hasCard && !data.billing.cancel_at_period_end),
     days = data.access.ends_at
       ? Math.max(0, Math.ceil((Date.parse(data.access.ends_at) - now) / DAY))
       : 0;
@@ -1259,27 +1272,70 @@ function Subscription() {
               {error}
             </p>
           )}
-          <Button
-            size="lg"
-            disabled={pending}
-            onClick={() => void payment(paid ? "manage" : "checkout")}
-          >
-            {pending ? (
-              <>
-                <LoaderCircle className="animate-spin" />
-                Verifying…
-              </>
-            ) : paid ? (
-              "Manage subscription"
-            ) : (
-              "Subscribe for ₦1,000"
+          <div className="space-y-4" aria-busy={pending}>
+            <div>
+              <Button
+                size="lg"
+                className="h-auto min-h-11 w-full whitespace-normal py-3"
+                disabled={pending || (!hasCard && manualAccess)}
+                onClick={() =>
+                  void payment(hasCard ? "manage" : "checkout", {
+                    paymentKind: "subscription",
+                  })
+                }
+                aria-describedby="card-renewal-note"
+              >
+                <CreditCard size={18} />
+                <span className="min-w-0">
+                  {hasCard
+                    ? "Manage card subscription"
+                    : "Pay by card · ₦1,000"}
+                </span>
+                <ArrowUpRight size={16} />
+              </Button>
+              <p
+                id="card-renewal-note"
+                className="!mt-2 !text-sm !leading-relaxed"
+              >
+                {manualAccess && !hasCard
+                  ? "Card subscriptions are available after your prepaid access ends."
+                  : "Renews monthly. You can cancel future charges anytime."}
+              </p>
+            </div>
+            <div>
+              <Button
+                variant="outline"
+                size="lg"
+                className="h-auto min-h-11 w-full whitespace-normal py-3"
+                disabled={pending || autoRenews}
+                onClick={() =>
+                  void payment("checkout", { paymentKind: "transfer" })
+                }
+                aria-describedby="transfer-renewal-note"
+              >
+                <Landmark size={18} />
+                <span className="min-w-0">Pay by bank transfer · ₦1,000</span>
+                <ArrowUpRight size={16} />
+              </Button>
+              <p
+                id="transfer-renewal-note"
+                className="!mt-2 !text-sm !leading-relaxed"
+              >
+                {autoRenews
+                  ? "Cancel card renewal to switch to bank transfer. Your paid time will be kept."
+                  : "One calendar month. No automatic charges. Renew here when you’re ready; any remaining paid time is kept."}
+              </p>
+            </div>
+            {pending && (
+              <p role="status" className="flex items-center gap-2 !text-sm">
+                <LoaderCircle size={16} className="animate-spin" /> Please wait…
+              </p>
             )}
-            <ArrowUpRight />
-          </Button>
+          </div>
           <small>
             {demo
               ? "Demo mode · payments are not enabled here"
-              : "Secure checkout through Paystack. Cancel renewal anytime."}
+              : "Paystack confirms your payment securely before access is added."}
           </small>
         </div>
         <div>
@@ -1310,9 +1366,7 @@ function Subscription() {
               )}
               <div>
                 <span>Renews automatically</span>
-                <b>
-                  {paid && !data.billing.cancel_at_period_end ? "Yes" : "No"}
-                </b>
+                <b>{autoRenews ? "Yes" : "No"}</b>
               </div>
             </div>
             {data.access.state === "trialing" && (
@@ -1330,7 +1384,34 @@ function Subscription() {
                 </p>
               </>
             )}
-            {paid && !data.billing.cancel_at_period_end && (
+            {manualAccess && (
+              <p className="mt-4 text-sm text-slate-600">
+                You have prepaid access. We won’t charge you automatically. Use
+                bank transfer again to add another month.
+              </p>
+            )}
+            {data.billing.pending_transfer_reference && (
+              <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <h3 className="font-medium">Already made a transfer?</h3>
+                <p className="mt-1 text-sm text-slate-600">
+                  Confirmation can take a little time. Check your payment before
+                  sending money again.
+                </p>
+                <Button
+                  className="mt-3"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() =>
+                    void payment("verify", {
+                      reference: data.billing.pending_transfer_reference,
+                    })
+                  }
+                >
+                  Check payment
+                </Button>
+              </div>
+            )}
+            {autoRenews && (
               <ConfirmAction
                 label="Cancel renewal"
                 title="Cancel your next renewal?"

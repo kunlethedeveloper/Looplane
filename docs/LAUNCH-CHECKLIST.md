@@ -4,7 +4,7 @@ Do not mark the app ready for paying customers until every applicable item is co
 
 ## Accounts and privacy
 
-- [ ] Apply both migrations in order to a fresh staging project, then the new migration to existing production; verify real Supabase schema compatibility.
+- [ ] Apply all migrations in order to a fresh staging project, then unapplied migrations to existing production; verify real Supabase schema compatibility.
 - [ ] Configure custom SMTP, verified sender domain, provider throttles and Turnstile.
 - [ ] Complete email verification, automatic trials, account recovery and revoked-session QA on real providers.
 - [ ] Verify provider-direct API calls cannot bypass email confirmation, retained email trial claims, request limits or role restrictions.
@@ -16,6 +16,8 @@ Do not mark the app ready for paying customers until every applicable item is co
 
 - [ ] Activate the Paystack business, create matching test/live NGN monthly plans and configure public webhook/callback URLs.
 - [ ] Test checkout success/failure, renewal, cancellation, refunds/disputes and duplicate/reordered event delivery.
+- [ ] Apply `202610060001_bank_transfer.sql` before deploying transfer checkout and run the six bank-transfer readiness checks.
+- [ ] Verify a real bank transfer, delayed confirmation, manual renewal, early renewal, refund-before-success ordering and no automatic transfer charges. Complete mobile/desktop billing checks.
 - [ ] Verify amount/currency/customer/mode/plan mismatch never grants access.
 - [ ] Test subscription confirmation delays and write an event-reconciliation runbook.
 - [ ] Set alerts for unprocessed webhook records; verify safe replay.

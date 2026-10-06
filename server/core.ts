@@ -126,6 +126,10 @@ const errors: Record<string, string> = {
   SUBSCRIPTION_EXISTS:
     "You already have a subscription. Use Manage subscription instead.",
   PAYMENT_MISMATCH: "Your subscription could not be verified.",
+  CANCEL_CARD_RENEWAL:
+    "Cancel your automatic card renewal before paying by bank transfer. Your paid time will be kept.",
+  MANUAL_ACCESS_ACTIVE:
+    "You already have prepaid access. Renew by transfer, or start a card subscription after your paid period ends.",
 };
 export function dbError(e: { message?: string; code?: string } | null) {
   if (!e) return;
