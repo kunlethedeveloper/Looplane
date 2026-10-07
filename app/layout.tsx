@@ -10,8 +10,8 @@ export const metadata: Metadata = {
   description:
     "A little structure for your creator circle. Organize shared X posts and keep a private reading queue.",
   icons: {
-    icon: "/favicon.svg",
-    shortcut: "/favicon.svg",
+    icon: "/looplane.png",
+    shortcut: "/looplane.png",
   },
 };
 
