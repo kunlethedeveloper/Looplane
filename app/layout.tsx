@@ -4,7 +4,7 @@ import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
   title: {
-    default: "Looplane — Keep up. Stay connected.",
+    default: "Looplane",
     template: "%s · Looplane",
   },
   description:
