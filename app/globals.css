@@ -2,6 +2,10 @@
 @import "tw-animate-css";
 @import "../vendor/shadcn-tailwind-4.13.0.css";
 
+/* Include shared UI variants even when build-time source discovery differs. */
+@source "../app";
+@source "../components";
+
 @utility scrollbar-thin {
   scrollbar-width: thin;
 }
@@ -125,6 +129,7 @@ textarea {
 button {
   cursor: pointer;
 }
+
 button:disabled {
   cursor: not-allowed;
 }
@@ -170,6 +175,18 @@ textarea {
   font-weight: 550;
   font-size: 14px;
   padding-inline: 18px;
+}
+/* Primary actions retain their brand colours independently of utility scanning. */
+[data-slot="button"][data-variant="default"] {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+@media (hover: hover) {
+  [data-slot="button"][data-variant="default"]:not(:disabled):not(
+      [aria-disabled="true"]
+    ):hover {
+    background-color: #294ee0;
+  }
 }
 [data-slot="button"][data-size="lg"] {
   height: 50px;
