@@ -19,7 +19,7 @@ export function Brand({ dark = false }: { dark?: boolean }) {
       </span>
 
       <span>
-        looplane<span className="brand-dot">.</span>
+        Looplane<span className="brand-dot">.</span>
       </span>
     </Link>
   );

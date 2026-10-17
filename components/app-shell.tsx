@@ -120,7 +120,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <b>You’re in the free beta.</b>
               <p>Keep up with your circle. Help shape what comes next.</p>
               <a
-                href="https://x.com/laneloop"
+                href="https://x.com/trylooplane"
                 target="_blank"
                 rel="noopener noreferrer"
               >

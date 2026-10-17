@@ -121,7 +121,7 @@ export function LegalPage({ type }: { type: string }) {
       )}
       <p>
         <a
-          href="https://x.com/laneloop"
+          href="https://x.com/trylooplane"
           target="_blank"
           rel="noopener noreferrer"
         >

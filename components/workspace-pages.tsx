@@ -1082,7 +1082,7 @@ function SettingsPage() {
               </div>
               <Button asChild variant="ghost">
                 <a
-                  href="https://x.com/laneloop"
+                  href="https://x.com/trylooplane"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -1339,7 +1339,7 @@ function FreeBetaAccess() {
         <p>Tell us what makes keeping up easier, and what could work better.</p>
         <a
           className="text-blue-600"
-          href="https://x.com/laneloop"
+          href="https://x.com/trylooplane"
           target="_blank"
           rel="noopener noreferrer"
         >
