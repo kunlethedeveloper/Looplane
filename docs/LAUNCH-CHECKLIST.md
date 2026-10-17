@@ -1,45 +1,31 @@
-# Production release gates
+# Free-beta release checks
 
-Do not mark the app ready for paying customers until every applicable item is complete. A working test deployment does not by itself establish readiness for live payments.
+Use [FREE-BETA-UPDATE.md](FREE-BETA-UPDATE.md) for the rollout sequence.
 
-## Accounts and privacy
+## Access and transition
 
-- [ ] Apply all migrations in order to a fresh staging project, then unapplied migrations to existing production; verify real Supabase schema compatibility.
-- [ ] Configure custom SMTP, verified sender domain, provider throttles and Turnstile.
-- [ ] Complete email verification, automatic trials, account recovery and revoked-session QA on real providers.
-- [ ] Verify provider-direct API calls cannot bypass email confirmation, retained email trial claims, request limits or role restrictions.
-- [ ] Complete legal/business identity, support address, refund/cancellation wording and data retention periods on public pages.
-- [ ] Explain retained email fingerprints, legacy phone fingerprints and financial records; document that different emails can obtain new trials.
-- [ ] Decide how to handle X-handle impersonation reports; current ownership is self-reported.
+- [ ] Apply the free-beta migration and confirm all eight readiness checks PASS.
+- [ ] Stop linked previous subscriptions using the owner script, then verify there are no recurring Looplane subscriptions in the matching Paystack dashboard. Inspect unlinked subscriptions too.
+- [ ] Keep historical payment keys/webhooks until pending events and any refund/support decisions are resolved.
+- [ ] Verify an old expired user and a new email-verified user can use the queue without payment or an expiry date.
+- [ ] Confirm checkout/management return 410 and old trial/billing-check commands cannot start a trial or charge.
+- [ ] Confirm suspended/unverified accounts stay restricted; account settings and recovery remain usable.
+- [ ] Check landing, signup, onboarding, sidebar, Settings and old billing bookmarks show free beta without price/trial offers.
 
-## Billing
+## Accounts and core workflow
 
-- [ ] Activate the Paystack business, create matching test/live NGN monthly plans and configure public webhook/callback URLs.
-- [ ] Test checkout success/failure, renewal, cancellation, refunds/disputes and duplicate/reordered event delivery.
-- [ ] Apply `202610060001_bank_transfer.sql` before deploying transfer checkout and run the six bank-transfer readiness checks.
-- [ ] Verify a real bank transfer, delayed confirmation, manual renewal, early renewal, refund-before-success ordering and no automatic transfer charges. Complete mobile/desktop billing checks.
-- [ ] Verify amount/currency/customer/mode/plan mismatch never grants access.
-- [ ] Test subscription confirmation delays and write an event-reconciliation runbook.
-- [ ] Set alerts for unprocessed webhook records; verify safe replay.
-- [ ] Test deletion with active billing, including provider outage and retry.
+- [ ] Test real email delivery, verification/reused links, resend, CAPTCHA rejection, recovery and revoked sessions.
+- [ ] Verify Supabase direct endpoints cannot bypass verification, role checks or request limits.
+- [ ] Test request/accept/remove with two accounts; share a post only after acceptance; verify completion and history after refresh.
+- [ ] Test duplicate/invalid/other-handle URLs, third daily post, 24-hour expiry and request-rate limits.
+- [ ] Check mobile at 320px+, desktop, keyboard focus, screen-reader labels and reduced motion.
+- [ ] Publish support and account-data/retention information; review X authenticity rules for the actual workflow and marketing.
 
-## Security and operations
+## Operations
 
-- [ ] Confirm production HTTPS, Secure/HttpOnly cookies, Origin enforcement, no-store responses and security headers on the actual host.
-- [ ] Keep service keys and trial HMAC secret private; perform a secret scan of source and artifacts.
-- [ ] Enable/test admin MFA before granting real customer-data access; the V1 admin screen currently enforces role/session authorization only.
-- [ ] Perform a hosted multi-connection concurrency test for simultaneous submissions/acceptances, same-email trial claims and webhook races.
-- [ ] Review dependencies, third-party service permissions, CSP and the production deployment adapter.
-- [ ] Enable encrypted backups; demonstrate restore, deploy rollback, and secret rotation procedures.
-- [ ] Add redacted error monitoring, availability alerts, provider spend alerts and retained-data purge jobs.
-- [ ] Load-test large networks and high-volume queues now that plan caps are removed; monitor snapshot payloads and recipient fan-out. Define response-time/error targets from the staging result.
-- [ ] Conduct independent security review before wider launch.
-
-## Product release
-
-- [ ] Review X platform authenticity rules for the actual marketing/workflow; private manual tracking is not a blanket compliance guarantee.
-- [ ] Verify brand/domain availability and the economics of ₦1,000 after fees, email delivery and hosting.
-- [ ] Complete real-phone Safari/Chrome, keyboard and screen-reader checks.
-- [ ] Run the QA matrix below with two real staging accounts.
-- [ ] Switch to live credentials only after test mode passes; enable signup in both provider and application.
-- [ ] Start with a small customer cohort and monitor errors, payment confirmation and support requests.
+- [ ] Confirm HTTPS, Secure/HttpOnly cookies, Origin checks, private/no-store API responses and security headers.
+- [ ] Keep secrets out of source, screenshots, logs and downloadable updates.
+- [ ] Test backup restore, deployment recovery and historical-webhook replay. Never roll back to a paid database policy as an app-only rollback.
+- [ ] Monitor database/email/hosting usage. Load-test large networks: total mutuals/posts are unlimited, but snapshots and recipient fan-out still need capacity planning.
+- [ ] Keep dedicated admin access controlled; add/test MFA enforcement before broad admin access.
+- [ ] Start with a small beta cohort and collect feedback before wider promotion.

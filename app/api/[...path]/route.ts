@@ -16,14 +16,9 @@ import {
   assertRecovery,
   respondError,
 } from "@/server/core";
-import {
-  checkout,
-  verifyPayment,
-  manage,
-  cancel,
-  webhook,
-} from "@/server/paystack";
+import { verifyPayment, cancel, webhook } from "@/server/paystack";
 import { parsePostUrl, normalizeHandle } from "@/lib/domain";
+import { ACCESS_MODE, BILLING_ENABLED, FREE_BETA_MESSAGE } from "@/lib/product";
 export const dynamic = "force-dynamic";
 const passwordSchema = z
   .string()
@@ -256,6 +251,11 @@ async function handle(
       if (!s.user.email_confirmed_at)
         return Response.json({ redirect: "/verify-email" });
       const data = await rpc(s.client, "app_snapshot");
+      if (data.access?.policy !== ACCESS_MODE)
+        throw new AppError(
+          "The free beta update is not installed yet. Please contact the platform owner.",
+          503,
+        );
       return Response.json(data, {
         headers: { "Cache-Control": "private, no-store" },
       });
@@ -317,6 +317,8 @@ async function handle(
           "billing_check",
         ])
         .parse(input.op);
+      if (op === "trial" || op === "billing_check")
+        throw new AppError(FREE_BETA_MESSAGE, 410);
       const payload = z.record(z.unknown()).parse(input.payload || {});
       if (op === "add_post") {
         await limit(req, "post-submissions", s.user.id, 10, 60);
@@ -355,24 +357,15 @@ async function handle(
     }
     if (path.startsWith("billing/") && req.method === "POST") {
       await limit(req, "billing", s.user.id, 10, 600);
-      if (path === "billing/checkout") {
-        const paymentKind = z
-          .enum(["subscription", "transfer"])
-          .parse(input.paymentKind || "subscription");
-        await rpc(s.client, "app_command", {
-          operation: "billing_check",
-          payload: {},
-        });
-        return Response.json(
-          await checkout(s.user.id, s.user.email!, paymentKind),
-        );
-      }
+      if (
+        !BILLING_ENABLED &&
+        ["billing/checkout", "billing/manage"].includes(path)
+      )
+        throw new AppError(FREE_BETA_MESSAGE, 410);
       if (path === "billing/verify")
         return Response.json(
           await verifyPayment(String(input.reference || ""), s.user.id),
         );
-      if (path === "billing/manage")
-        return Response.json(await manage(s.user.id));
       if (path === "billing/cancel")
         return Response.json(await cancel(s.user.id));
     }

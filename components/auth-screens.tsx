@@ -19,12 +19,12 @@ import { Captcha } from "./captcha";
 const titles: Record<string, [string, string]> = {
   signup: [
     "Find your daily rhythm.",
-    "Create an account and start your seven-day free trial.",
+    "Create your account. Looplane is free during beta.",
   ],
   login: ["Welcome back.", "Your circle is right where you left it."],
   "verify-email": [
     "Check your inbox.",
-    "Verify your email to start your seven-day trial.",
+    "Verify your email to open your free beta workspace.",
   ],
   "forgot-password": [
     "Let’s get you back in.",
@@ -333,7 +333,7 @@ export function Onboarding() {
     },
     {
       title: "You’re ready to find your rhythm.",
-      text: "Your seven-day trial starts automatically when you verify your email. No card, no automatic charge. Add mutuals and share posts without daily plan limits.",
+      text: "Looplane is free during beta. No trial countdown, subscription or payment. Add mutuals, share your posts and help us make the platform better.",
     },
   ];
   async function next() {
@@ -407,10 +407,7 @@ export function Onboarding() {
         )}
         {step === 4 && (
           <p className="text-xs text-center mt-4">
-            Already used your trial?{" "}
-            <Link className="text-blue-600" href="/app/subscription">
-              Subscribe instead
-            </Link>
+            Free during beta. No card needed.
           </p>
         )}
       </div>

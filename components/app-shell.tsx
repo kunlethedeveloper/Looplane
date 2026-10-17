@@ -8,7 +8,6 @@ import {
   Link2,
   History,
   Settings,
-  CreditCard,
   Bell,
   Plus,
   ChevronRight,
@@ -55,7 +54,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const title =
     nav.find((n) => active(n.href))?.label ||
     {
-      subscription: "Subscription",
+      subscription: "Free beta access",
       notifications: "Notifications",
       admin: "Administration",
     }[path.split("/").pop() || ""] ||
@@ -93,14 +92,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </SidebarMenu>
           <div className="sidebar-caption mt-8">ACCOUNT</div>
           <SidebarMenu>
-            {[
-              ...nav.slice(4),
-              {
-                href: "/app/subscription",
-                label: "Subscription",
-                icon: CreditCard,
-              },
-            ].map((n) => (
+            {nav.slice(4).map((n) => (
               <SidebarMenuItem key={n.href}>
                 <SidebarMenuButton asChild isActive={active(n.href)}>
                   <Link href={href(n.href)}>
@@ -123,16 +115,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </SidebarMenu>
         </SidebarContent>
         <SidebarFooter>
-          {data?.access.state === "trialing" && (
+          {data?.access.allowed && (
             <div className="sidebar-upgrade">
-              <b>Your circle, a little closer.</b>
-              <p>
-                Enjoy your free trial. Keep the connection going for
-                ₦1,000/month.
-              </p>
-              <Link href={href("/app/subscription")}>
-                View your plan <ArrowUpRight size={14} />
-              </Link>
+              <b>You’re in the free beta.</b>
+              <p>Keep up with your circle. Help shape what comes next.</p>
+              <a
+                href="https://x.com/laneloop"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Share feedback <ArrowUpRight size={14} />
+              </a>
             </div>
           )}
           <Link
@@ -147,9 +140,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
             <div>
               <b>{data?.profile.name || "Your workspace"}</b>
-              <small>
-                {demo ? "Sample Creator account" : "Creator account"}
-              </small>
+              <small>{demo ? "Sample workspace" : "Free beta account"}</small>
             </div>
           </div>
         </SidebarFooter>

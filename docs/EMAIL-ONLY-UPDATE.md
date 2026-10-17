@@ -1,5 +1,7 @@
 # Looplane: email-only signup and unlimited Creator plan
 
+> Historical release guide. Paid/trial setup below is superseded by [FREE-BETA-UPDATE.md](FREE-BETA-UPDATE.md). Apply historical migrations in order for a fresh database, then apply the free-beta migration. Do not re-enable checkout.
+
 This update changes your existing application. It does not create a new project, database, domain or payment plan. The code has been prepared locally; your Windows copy, Supabase project and live Vercel deployment still need the steps below.
 
 ## What customers get

@@ -22,8 +22,6 @@ import {
   LockKeyhole,
   LoaderCircle,
   Inbox,
-  CreditCard,
-  Landmark,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -37,7 +35,6 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Progress } from "@/components/ui/progress";
 import {
   useWorkspace,
   api,
@@ -108,7 +105,7 @@ export function WorkspaceScreen({ section }: { section: string }) {
     posts: <Posts />,
     history: <HistoryPage />,
     settings: <SettingsPage />,
-    subscription: <Subscription />,
+    subscription: <FreeBetaAccess />,
     notifications: <Notifications />,
     admin: <Admin />,
   };
@@ -125,29 +122,25 @@ export function WorkspaceScreen({ section }: { section: string }) {
               ? "This account is suspended."
               : data.access.state === "unverified"
                 ? "Finish verifying your account."
-                : data.access.state === "trial_used"
-                  ? "This email has already used its free trial."
-                  : "Your access has ended."
+                : "This account is currently restricted."
           }
           text={
             data.access.state === "suspended"
               ? "Please contact support to review your account."
               : data.access.state === "unverified"
                 ? "Check your inbox for your verification link."
-                : "Subscribe for ₦1,000/month to continue."
+                : "Please contact support to review your account. Looplane is free during beta."
           }
           action={
             <Button asChild>
               <Link
                 href={
-                  data.access.state === "unverified"
-                    ? "/verify-email"
-                    : "/app/subscription"
+                  data.access.state === "unverified" ? "/verify-email" : "/help"
                 }
               >
                 {data.access.state === "unverified"
                   ? "Verify email"
-                  : "View your plan"}
+                  : "Get help"}
                 <ArrowRight />
               </Link>
             </Button>
@@ -968,6 +961,17 @@ function SettingsPage() {
         title="Make yourself at home."
         subtitle="Your details, preferences, and account controls."
       />
+      <section className="settings-card mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2>Your access</h2>
+          <span className="status">Free beta</span>
+        </div>
+        <p>
+          No trial countdown, subscription or payment required. Unlimited
+          mutuals and daily posts, with fair-use rate limits.
+        </p>
+        <LegacyRenewalNotice />
+      </section>
       <div className="settings-grid">
         <section className="settings-card">
           <h2>Your profile</h2>
@@ -1073,14 +1077,18 @@ function SettingsPage() {
             </div>
             <div className="settings-row">
               <div>
-                <b>Creator plan</b>
-                <p>₦1,000 per month</p>
+                <b>Help shape Looplane</b>
+                <p>Tell us how the free beta is working for you.</p>
               </div>
               <Button asChild variant="ghost">
-                <Link href="/app/subscription">
-                  Manage
+                <a
+                  href="https://x.com/laneloop"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Feedback
                   <ArrowUpRight />
-                </Link>
+                </a>
               </Button>
             </div>
           </section>
@@ -1156,7 +1164,7 @@ function SettingsPage() {
               <ConfirmAction
                 label="Delete account"
                 title="Delete your Looplane account?"
-                description="This removes your profile, connections, and posts and cancels recurring billing. Limited billing and trial-protection records may be retained. Enter your current password in Security first."
+                description="This removes your profile, connections and posts. Any previous card renewal is stopped first. Limited historical payment and security records may remain. Enter your current password in Security first."
                 action={async () => {
                   if (demo)
                     throw new Error(
@@ -1178,259 +1186,165 @@ function SettingsPage() {
     </>
   );
 }
-function Subscription() {
-  const { data, demo, refresh, now } = useWorkspace();
+function LegacyRenewalNotice() {
+  const { data, demo, refresh } = useWorkspace();
+  const [pending, setPending] = useState(false);
+  if (!data?.billing.auto_renews || demo) return null;
+  return (
+    <div
+      className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4"
+      role="status"
+    >
+      <h3 className="font-medium">
+        A previous card renewal needs to be stopped.
+      </h3>
+      <p className="mt-1 text-sm text-slate-600">
+        You already have free beta access. Stop the old renewal to prevent
+        future charges from your previous plan.
+      </p>
+      <Button
+        className="mt-3"
+        variant="outline"
+        disabled={pending}
+        onClick={() =>
+          void reportAction(async () => {
+            setPending(true);
+            try {
+              await api("billing/cancel", {});
+              await refresh();
+            } finally {
+              setPending(false);
+            }
+          }, "Previous renewal stopped. Your free beta access continues.")
+        }
+      >
+        {pending && <LoaderCircle size={16} className="animate-spin" />}
+        Stop previous renewal
+      </Button>
+    </div>
+  );
+}
+// Keep old billing bookmarks and Paystack callbacks useful, without checkout links.
+function FreeBetaAccess() {
+  const { data, demo, refresh } = useWorkspace();
   const [pending, setPending] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [reference, setReference] = useState("");
   const verificationRef = useRef<string | null>(null);
   useEffect(() => {
-    const reference = new URLSearchParams(location.search).get("reference");
-    if (reference && !demo && verificationRef.current !== reference) {
-      verificationRef.current = reference;
-      queueMicrotask(() => setPending(true));
-      api("billing/verify", { reference })
-        .then(() => refresh())
-        .catch((e) => setError(e.message))
-        .finally(() => setPending(false));
-    }
+    const ref = new URLSearchParams(location.search).get("reference");
+    if (!ref || demo || verificationRef.current === ref) return;
+    verificationRef.current = ref;
+    queueMicrotask(() => {
+      setReference(ref);
+      setPending(true);
+    });
+    api("billing/verify", { reference: ref })
+      .then(() => refresh())
+      .catch((e) => setError(e.message))
+      .finally(() => setPending(false));
   }, [demo, refresh]);
   if (!data) return null;
-  async function payment(op: string, payload: Record<string, unknown> = {}) {
-    if (demo) {
-      toast.info(
-        "Create your account to start a trial. Demo mode never takes a payment.",
-      );
-      return;
-    }
-    setPending(true);
-    setError("");
-    try {
-      const v = await api(`billing/${op}`, payload);
-      if (v.url) {
-        location.assign(v.url);
-        return;
-      }
-      await refresh();
-      toast.success(
-        op === "verify"
-          ? "Payment confirmed. Your access is up to date."
-          : "Billing updated.",
-      );
-    } catch (e) {
-      setError((e as Error).message);
-      if (op === "cancel") throw e;
-    } finally {
-      setPending(false);
-    }
-  }
-  const paid = data.access.state === "paid",
-    manualAccess = !!data.billing.manual_access,
-    hasCard = data.billing.has_card_subscription ?? (paid && !manualAccess),
-    autoRenews =
-      data.billing.auto_renews ??
-      (hasCard && !data.billing.cancel_at_period_end),
-    days = data.access.ends_at
-      ? Math.max(0, Math.ceil((Date.parse(data.access.ends_at) - now) / DAY))
-      : 0;
   return (
     <>
       <Heading
-        title="A plan for staying connected."
-        subtitle="One simple plan. No complicated decisions."
+        title="You’re in the free beta."
+        subtitle="Keep up with your circle, at your own pace."
       />
-      <div className="billing-grid">
-        <div className="pricing-card">
-          <div className="pricing-heading">
-            <span>Creator</span>
-            <span className="status">
-              {paid ? "Your plan" : "Everything you need"}
-            </span>
-          </div>
-          <div className="price">
-            ₦1,000<span>/ month</span>
-          </div>
-          <p>
-            A little structure for your creator circle. Fair-use rate limits
-            prevent rapid automated requests.
+      <section className="settings-card">
+        <span className="status">Free during beta</span>
+        <h2 className="mt-5">Your workspace. No countdown.</h2>
+        <p>
+          No trial, subscription or payment is required. Your queue, mutuals,
+          posts and history are ready when you are.
+        </p>
+        <ul className="my-6 space-y-3">
+          {[
+            "Unlimited mutuals",
+            "No daily post cap",
+            "A personal 24-hour queue",
+            "Private completion tracking and history",
+          ].map((text) => (
+            <li className="flex items-center gap-2" key={text}>
+              <Check size={17} />
+              {text}
+            </li>
+          ))}
+        </ul>
+        <p>
+          Fair-use rate limits keep the platform usable for everyone. We’ll
+          announce any future paid options in advance; joining this beta does
+          not authorize a payment.
+        </p>
+        <Button asChild className="mt-5">
+          <Link href={demo ? "/app?demo=1" : "/app"}>
+            Go to your queue <ArrowRight />
+          </Link>
+        </Button>
+        <LegacyRenewalNotice />
+      </section>
+      {!demo && (
+        <details className="settings-card mt-6">
+          <summary className="cursor-pointer font-medium">
+            Made a payment before the free beta?
+          </summary>
+          <p className="mt-4">
+            Previous payments can still be checked. You don’t need to pay again
+            to use Looplane.
           </p>
-          <ul>
-            {[
-              "Unlimited mutuals",
-              "Unlimited daily posts",
-              "A focused, 24-hour reading queue",
-              "Private completion and history",
-              "Mobile and desktop access",
-            ].map((t) => (
-              <li key={t}>
-                <Check size={17} />
-                {t}
-              </li>
-            ))}
-          </ul>
-          {error && (
-            <p className="form-error !mb-4" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="space-y-4" aria-busy={pending}>
-            <div>
-              <Button
-                size="lg"
-                className="h-auto min-h-11 w-full whitespace-normal py-3"
-                disabled={pending || (!hasCard && manualAccess)}
-                onClick={() =>
-                  void payment(hasCard ? "manage" : "checkout", {
-                    paymentKind: "subscription",
-                  })
-                }
-                aria-describedby="card-renewal-note"
-              >
-                <CreditCard size={18} />
-                <span className="min-w-0">
-                  {hasCard
-                    ? "Manage card subscription"
-                    : "Pay by card · ₦1,000"}
-                </span>
-                <ArrowUpRight size={16} />
-              </Button>
-              <p
-                id="card-renewal-note"
-                className="!mt-2 !text-sm !leading-relaxed"
-              >
-                {manualAccess && !hasCard
-                  ? "Card subscriptions are available after your prepaid access ends."
-                  : "Renews monthly. You can cancel future charges anytime."}
-              </p>
-            </div>
-            <div>
-              <Button
-                variant="outline"
-                size="lg"
-                className="h-auto min-h-11 w-full whitespace-normal py-3"
-                disabled={pending || autoRenews}
-                onClick={() =>
-                  void payment("checkout", { paymentKind: "transfer" })
-                }
-                aria-describedby="transfer-renewal-note"
-              >
-                <Landmark size={18} />
-                <span className="min-w-0">Pay by bank transfer · ₦1,000</span>
-                <ArrowUpRight size={16} />
-              </Button>
-              <p
-                id="transfer-renewal-note"
-                className="!mt-2 !text-sm !leading-relaxed"
-              >
-                {autoRenews
-                  ? "Cancel card renewal to switch to bank transfer. Your paid time will be kept."
-                  : "One calendar month. No automatic charges. Renew here when you’re ready; any remaining paid time is kept."}
-              </p>
-            </div>
-            {pending && (
-              <p role="status" className="flex items-center gap-2 !text-sm">
-                <LoaderCircle size={16} className="animate-spin" /> Please wait…
-              </p>
-            )}
-          </div>
-          <small>
-            {demo
-              ? "Demo mode · payments are not enabled here"
-              : "Paystack confirms your payment securely before access is added."}
-          </small>
-        </div>
-        <div>
-          <section className="settings-card">
-            <h2>Your membership</h2>
-            <div className="billing-facts">
-              <div>
-                <span>Status</span>
-                <b>
-                  {data.access.state === "trialing"
-                    ? "Free trial"
-                    : paid
-                      ? "Active"
-                      : data.access.state === "eligible"
-                        ? "Trial available"
-                        : "Access expired"}
-                </b>
-              </div>
-              <div>
-                <span>Plan</span>
-                <b>Creator</b>
-              </div>
-              {data.access.ends_at && (
-                <div>
-                  <span>{paid ? "Paid through" : "Trial ends"}</span>
-                  <b>{dateLabel(data.access.ends_at, data.profile.timezone)}</b>
-                </div>
-              )}
-              <div>
-                <span>Renews automatically</span>
-                <b>{autoRenews ? "Yes" : "No"}</b>
-              </div>
-            </div>
-            {data.access.state === "trialing" && (
-              <>
-                <div className="flex justify-between text-xs text-slate-500 mb-3">
-                  <span>Your trial</span>
-                  <b>{days} days remaining</b>
-                </div>
-                <Progress
-                  value={Math.max(0, Math.min(100, ((7 - days) / 7) * 100))}
-                />
-                <p className="text-xs text-slate-500 mt-4">
-                  Your trial began when your email was verified and ends without
-                  a charge. Subscribe when you’re ready.
-                </p>
-              </>
-            )}
-            {manualAccess && (
-              <p className="mt-4 text-sm text-slate-600">
-                You have prepaid access. We won’t charge you automatically. Use
-                bank transfer again to add another month.
-              </p>
-            )}
-            {data.billing.pending_transfer_reference && (
-              <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <h3 className="font-medium">Already made a transfer?</h3>
-                <p className="mt-1 text-sm text-slate-600">
-                  Confirmation can take a little time. Check your payment before
-                  sending money again.
-                </p>
-                <Button
-                  className="mt-3"
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() =>
-                    void payment("verify", {
-                      reference: data.billing.pending_transfer_reference,
-                    })
-                  }
-                >
-                  Check payment
-                </Button>
-              </div>
-            )}
-            {autoRenews && (
-              <ConfirmAction
-                label="Cancel renewal"
-                title="Cancel your next renewal?"
-                description="Your access continues until the end of the period you have already paid for."
-                action={async () => {
-                  await payment("cancel");
-                }}
-              />
-            )}
-          </section>
-          <div className="gentle-note">
-            <ShieldCheck />
-            <h3>Clear, predictable billing.</h3>
-            <p>
-              Payment details stay with Paystack. Your access activates only
-              after your payment has been verified.
-            </p>
-          </div>
-        </div>
+          <form
+            className="form-stack mt-4"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              setPending(true);
+              setError("");
+              try {
+                await api("billing/verify", { reference });
+                await refresh();
+                toast.success(
+                  "Previous payment checked. Free beta access continues.",
+                );
+              } catch (e) {
+                setError((e as Error).message);
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            <label htmlFor="previous-payment-reference">
+              Previous payment reference
+            </label>
+            <Input
+              id="previous-payment-reference"
+              value={reference}
+              onChange={(event) => setReference(event.target.value)}
+              maxLength={150}
+              required
+            />
+            <Button variant="outline" disabled={pending}>
+              {pending && <LoaderCircle className="animate-spin" />}Check
+              previous payment
+            </Button>
+          </form>
+        </details>
+      )}
+      {error && (
+        <p className="form-error mt-4" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="gentle-note mt-6">
+        <Leaf />
+        <h3>Help shape Looplane.</h3>
+        <p>Tell us what makes keeping up easier, and what could work better.</p>
+        <a
+          className="text-blue-600"
+          href="https://x.com/laneloop"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Share feedback on X ↗
+        </a>
       </div>
     </>
   );
@@ -1498,7 +1412,9 @@ function Admin() {
           <div key={k} className="admin-metric">
             <p>{k.replaceAll("_", " ")}</p>
             <strong>
-              {k === "revenue_minor" ? `₦${(v / 100).toLocaleString()}` : v}
+              {k.endsWith("revenue_minor")
+                ? `₦${(v / 100).toLocaleString()}`
+                : v}
             </strong>
           </div>
         ))}

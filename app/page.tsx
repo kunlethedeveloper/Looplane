@@ -19,7 +19,7 @@ export default function Landing() {
         <Brand />
         <nav aria-label="Main navigation">
           <a href="#how-it-works">How it works</a>
-          <a href="#pricing">Pricing</a>
+          <a href="#free-beta">Free beta</a>
           <a href="#faq">FAQs</a>
         </nav>
         <div className="nav-actions">
@@ -52,7 +52,7 @@ export default function Landing() {
           <div className="hero-actions">
             <Button asChild size="lg">
               <Link href="/signup">
-                Start your 7-day trial <ArrowUpRight />
+                Join the free beta <ArrowUpRight />
               </Link>
             </Button>
             <Button variant="outline" size="lg" asChild>
@@ -62,8 +62,7 @@ export default function Landing() {
             </Button>
           </div>
           <div className="hero-note">
-            <Check size={15} /> No card needed <span>·</span> ₦1,000/month after
-            your trial
+            <Check size={15} /> Free during beta <span>·</span> No card needed
           </div>
           <div className="product-preview">
             <div className="preview-sidebar">
@@ -218,28 +217,28 @@ export default function Landing() {
             </p>
           </div>
         </section>
-        <section id="pricing" className="marketing-section pricing-section">
+        <section id="free-beta" className="marketing-section pricing-section">
           <div className="section-intro">
-            <div className="eyebrow">ONE PLAN. EVERYTHING YOU NEED.</div>
+            <div className="eyebrow">BUILT WITH YOUR COMMUNITY.</div>
             <h2>
-              Small price.
-              <br />A better daily habit.
+              Get into the loop.
+              <br />
+              For free.
             </h2>
             <p>
-              Start with seven days to find your rhythm.
-              <br />
-              Keep going when it feels right.
+              We’re opening Looplane for creators to use, test and help shape.
+              Build your daily habit at your own pace.
             </p>
           </div>
           <div className="pricing-card">
             <div className="pricing-heading">
-              <span>Creator</span>
-              <span className="status">7 days free</span>
+              <span>Looplane</span>
+              <span className="status">Free beta</span>
             </div>
             <div className="price">
-              ₦1,000<span>/ month</span>
+              Free<span> during beta</span>
             </div>
-            <p>For creators who care about their circle.</p>
+            <p>Your creator circle, organized. No trial countdown.</p>
             <ul>
               {[
                 "Unlimited mutuals",
@@ -256,12 +255,12 @@ export default function Landing() {
             </ul>
             <Button asChild size="lg">
               <Link href="/signup">
-                Start your free trial <ArrowUpRight />
+                Create your free account <ArrowUpRight />
               </Link>
             </Button>
             <small>
-              No card to start. Fair-use rate limits apply. Cancel renewal
-              anytime.
+              No subscription or payment required. Fair-use rate limits apply.
+              Any future paid option will be announced before you choose it.
             </small>
           </div>
         </section>
@@ -282,16 +281,16 @@ export default function Landing() {
                 "Your completion history is private. A checkmark records your own progress; it does not verify an action on X.",
               ],
               [
-                "When does my free trial start?",
-                "Your seven-day trial starts automatically after email verification. No phone number or card is required. Each email can receive one trial.",
+                "Is Looplane free?",
+                "Yes. Looplane is free during beta, with no trial countdown, subscription or payment required. Create an account and verify your email to get started.",
               ],
               [
                 "When does a post expire?",
                 "Twenty-four hours after it is added to Looplane. Your completed items remain in your personal history.",
               ],
               [
-                "What happens after my trial?",
-                "Your queue pauses. You can still manage your account and subscribe for ₦1,000/month to continue. You will not be charged automatically for starting a trial.",
+                "Will I be charged later?",
+                "Joining the free beta does not authorize any payment. We’ll announce any future paid options in advance, and charging would require your explicit agreement.",
               ],
             ].map(([q, a]) => (
               <details key={q}>
@@ -309,7 +308,7 @@ export default function Landing() {
           <h2>Get back in the loop.</h2>
           <Button asChild size="lg">
             <Link href="/signup">
-              Start your 7-day trial <ArrowUpRight />
+              Join the free beta <ArrowUpRight />
             </Link>
           </Button>
         </section>

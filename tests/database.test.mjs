@@ -5,6 +5,7 @@ import {
   database,
   emailMigration,
   transferMigration,
+  freeBetaMigration,
 } from "./database-fixture.mjs";
 
 let db;
@@ -13,6 +14,7 @@ before(async () => {
   db = await database();
   await db.exec(emailMigration);
   await db.exec(transferMigration);
+  await db.exec(freeBetaMigration);
   for (const name of ["alice", "bob", "outsider", "unverified"])
     users[name] = await createUser(name, name === "unverified" ? false : true);
 });
@@ -73,49 +75,60 @@ test("an anonymous or revoked session cannot read private workspace", async () =
     /AUTH_REQUIRED/,
   );
 });
-test("unverified accounts cannot activate a trial", async () => {
+test("unverified accounts cannot use the free-beta queue", async () => {
+  assert.equal((await snapshot(users.unverified)).access.allowed, false);
   await assert.rejects(
-    () => command(users.unverified, "trial"),
-    /VERIFY_ACCOUNT/,
-  );
-});
-test("verified email without a phone starts a trial automatically, once, for exactly seven days", async () => {
-  const initial = (await snapshot(users.alice)).access;
-  assert.equal(initial.state, "trialing");
-  assert.equal(initial.allowed, true);
-  await command(users.alice, "trial");
-  assert.equal((await snapshot(users.alice)).access.ends_at, initial.ends_at);
-  const row = (
-    await db.query(
-      "SELECT ends_at-started_at=interval '7 days' AS exact FROM private.trials WHERE user_id=$1",
-      [users.alice.id],
-    )
-  ).rows[0];
-  assert.equal(row.exact, true);
-});
-test("trial expiration is decided by database time and blocks writes", async () => {
-  await db.query(
-    "UPDATE private.trials SET started_at=now()-interval '8 days',ends_at=now()-interval '1 day' WHERE user_id=$1",
-    [users.outsider.id],
-  );
-  assert.equal((await snapshot(users.outsider)).access.allowed, false);
-  await assert.rejects(
-    () => command(users.outsider, "add_post", post("outsider", "100")),
+    () => command(users.unverified, "add_post", post("unverified", "99")),
     /ACCESS_EXPIRED/,
   );
 });
-test("a retained HMAC claim prevents another trial after account deletion", async () => {
+test("verified email grants free access without creating any trial or identity claim", async () => {
+  const access = (await snapshot(users.alice)).access;
+  assert.deepEqual(access, {
+    state: "free_beta",
+    policy: "free_beta",
+    allowed: true,
+    ends_at: null,
+  });
+  assert.equal(
+    (await db.query("SELECT count(*)::int AS n FROM private.trials")).rows[0].n,
+    0,
+  );
+  assert.equal(
+    (
+      await db.query(
+        "SELECT count(*)::int AS n FROM private.trial_email_claims",
+      )
+    ).rows[0].n,
+    0,
+  );
+  await assert.rejects(() => command(users.alice, "trial"), /TRIAL_RETIRED/);
+  await assert.rejects(
+    () => command(users.alice, "billing_check"),
+    /BILLING_DISABLED/,
+  );
+});
+test("free-beta access has no seven-day deadline and needs no payment", async () => {
+  const future = (
+    await db.query(
+      "SELECT private.access_for($1,now()+interval '10 years') AS v",
+      [users.outsider.id],
+    )
+  ).rows[0].v;
+  assert.equal(future.allowed, true);
+  assert.equal(future.ends_at, null);
+  await command(users.outsider, "add_post", post("outsider", "100"));
+});
+test("a verified returning email is not locked behind an old trial claim", async () => {
   const first = await createUser("firstemail", true, " Returner@Example.test ");
-  await command(first, "trial");
   await db.query("DELETE FROM auth.users WHERE id=$1", [first.id]);
   const replacement = await createUser(
     "secondemail",
     true,
     "returner@example.test",
   );
-  await assert.rejects(() => command(replacement, "trial"), /TRIAL_USED/);
-  assert.equal((await snapshot(replacement)).access.state, "trial_used");
-  assert.equal((await snapshot(replacement)).access.allowed, false);
+  assert.equal((await snapshot(replacement)).access.state, "free_beta");
+  assert.equal((await snapshot(replacement)).access.allowed, true);
 });
 test("mutual requests require consent, reject self/duplicate, and use X handle", async () => {
   await assert.rejects(
@@ -225,7 +238,7 @@ test("ordinary accounts cannot promote themselves, read tables, administer, or f
     /permission denied/,
   );
 });
-test("verified payments are idempotent; cancellation retains access; reversal revokes it", async () => {
+test("historical payment verification and reversal remain idempotent without changing free access", async () => {
   const payload = {
     user_id: users.outsider.id,
     transaction_id: "900719925474099300",
@@ -250,7 +263,7 @@ test("verified payments are idempotent; cancellation retains access; reversal re
       .n,
     1,
   );
-  assert.equal((await snapshot(users.outsider)).access.state, "paid");
+  assert.equal((await snapshot(users.outsider)).access.state, "free_beta");
   await bill("sync", {
     subscription_code: "SUB_TEST",
     status: "non-renewing",
@@ -258,7 +271,15 @@ test("verified payments are idempotent; cancellation retains access; reversal re
   });
   assert.equal((await snapshot(users.outsider)).access.allowed, true);
   await bill("reverse", { reference: "ll-test" });
-  assert.equal((await snapshot(users.outsider)).access.allowed, false);
+  assert.equal((await snapshot(users.outsider)).access.allowed, true);
+  assert.equal(
+    (
+      await db.query(
+        "SELECT status FROM private.payments WHERE reference='ll-test'",
+      )
+    ).rows[0].status,
+    "reversed",
+  );
 });
 test("webhook ledger recognizes only successfully processed duplicates", async () => {
   const payload = { key: "signed-event-hash", type: "charge.success" };
@@ -270,7 +291,6 @@ test("webhook ledger recognizes only successfully processed duplicates", async (
 });
 test("a creator can request and accept more than 100 mutuals", async () => {
   const bulk = await createUser("bulkowner");
-  await command(bulk, "trial");
   for (let i = 0; i < 100; i++) {
     const peer = await createUser(`peer${i}`);
     await db.query(
@@ -369,7 +389,7 @@ test("history pagination and filters stay scoped to the requesting user", async 
   );
 });
 
-test("email confirmation activates access; metadata and onboarding cannot start an unverified trial", async () => {
+test("email confirmation activates free access; metadata and onboarding never create a trial", async () => {
   const pending = await createUser("pendingemail", false);
   await command(pending, "profile", { onboarded: true, trial: true });
   assert.equal((await snapshot(pending)).access.state, "unverified");
@@ -378,7 +398,7 @@ test("email confirmation activates access; metadata and onboarding cannot start 
     [pending.id],
   );
   const original = (await snapshot(pending)).access;
-  assert.equal(original.state, "trialing");
+  assert.equal(original.state, "free_beta");
   await db.query(
     "UPDATE auth.users SET email_confirmed_at=clock_timestamp() WHERE id=$1",
     [pending.id],
@@ -392,9 +412,12 @@ test("email confirmation activates access; metadata and onboarding cannot start 
         [pending.id],
       )
     ).rows[0].n,
-    1,
+    0,
   );
-  await command(pending, "billing_check"); // No phone is needed for checkout.
+  await assert.rejects(
+    () => command(pending, "billing_check"),
+    /BILLING_DISABLED/,
+  );
 });
 
 test("rapid posting is rate-limited without imposing a daily post cap", async () => {
@@ -454,7 +477,7 @@ test("email trial claims and the grant helper are inaccessible to ordinary accou
   const claims = (
     await db.query("SELECT email_hmac FROM private.trial_email_claims")
   ).rows;
-  assert.ok(claims.length > 0);
+  assert.equal(claims.length, 0);
   assert.ok(claims.every((c) => /^[a-f0-9]{64}$/.test(c.email_hmac)));
 });
 

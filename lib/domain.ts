@@ -39,7 +39,12 @@ export type Workspace = {
   history: Post[];
   mutuals: Mutual[];
   server_now: string;
-  access: { state: string; allowed: boolean; ends_at: string | null };
+  access: {
+    state: string;
+    allowed: boolean;
+    ends_at: string | null;
+    policy?: string;
+  };
   billing: {
     status: string;
     next_billing_at?: string | null;
@@ -201,8 +206,13 @@ export function demoWorkspace(): Workspace {
       status: "accepted",
     })),
     server_now: new Date(now).toISOString(),
-    access: { state: "trialing", allowed: true, ends_at: at(-120) },
-    billing: { status: "trialing" },
+    access: {
+      state: "free_beta",
+      policy: "free_beta",
+      allowed: true,
+      ends_at: null,
+    },
+    billing: { status: "free_beta", auto_renews: false },
     notices: [
       {
         id: "welcome",

@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const source = {};
 for (const path of [
   "lib/domain",
+  "lib/product",
   "server/payment-validation",
   "server/core",
   "app/api/[...path]/route",
@@ -56,6 +57,12 @@ function fixture(overrides = {}) {
     session: { access_token: "test-access", refresh_token: "test-refresh" },
     authError: null,
     allowed: true,
+    access: {
+      state: "free_beta",
+      policy: "free_beta",
+      allowed: true,
+      ends_at: null,
+    },
   };
   const auth = {};
   for (const name of [
@@ -93,7 +100,7 @@ function fixture(overrides = {}) {
             : name === "app_snapshot"
               ? {
                   profile: { id: state.user.id },
-                  access: { state: "trialing", allowed: true },
+                  access: state.access,
                 }
               : { ok: true },
       };
@@ -139,6 +146,8 @@ function fixture(overrides = {}) {
             };
           if (["@/lib/domain", "../lib/domain"].includes(name))
             return load("lib/domain");
+          if (["@/lib/product", "../lib/product"].includes(name))
+            return load("lib/product");
           if (name === "./payment-validation")
             return load("server/payment-validation");
           if (name === "@/server/core") return load("server/core");
@@ -175,37 +184,71 @@ const signup = {
   captchaToken: "test-token",
 };
 
-test("checkout accepts only supported methods and uses session identity rather than posted ownership or price", async () => {
-  const f = fixture();
-  const result = await f.request("billing/checkout", {
-    paymentKind: "transfer",
-    user_id: "forged",
-    amount: 1,
-    email: "forged@example.test",
+test("free beta rejects checkout and management even with keys, forged prices or old clients", async () => {
+  const f = fixture({
+    PAYSTACK_SECRET_KEY: "sk_live_test_fixture_only",
+    PAYSTACK_CREATOR_PLAN_CODE: "PLN_fixture",
   });
-  assert.equal(result.response.status, 200);
-  const args = f.calls.find((c) => c.name === "checkout").args;
-  assert.deepEqual([...args], ["test-user", "alice@example.test", "transfer"]);
+  for (const path of ["billing/checkout", "billing/manage"]) {
+    for (const paymentKind of ["transfer", "subscription", "cash"]) {
+      const result = await f.request(path, {
+        paymentKind,
+        user_id: "forged",
+        amount: 1,
+      });
+      assert.equal(result.response.status, 410);
+      assert.match(result.value.error, /free during beta/);
+    }
+  }
+  assert.equal(
+    f.calls.some((c) => ["checkout", "manage"].includes(c.name)),
+    false,
+  );
   assert.equal(
     f.calls.some(
       (c) => c.name === "app_command" && c.args.operation === "billing_check",
     ),
-    true,
+    false,
   );
-  const bad = await f.request("billing/checkout", { paymentKind: "cash" });
-  assert.equal(bad.response.status, 422);
-  const foreign = await f.request(
-    "billing/checkout",
-    { paymentKind: "transfer" },
-    "https://other.test",
+  assert.equal(
+    (await f.request("billing/checkout", {}, "https://other.test")).response
+      .status,
+    403,
   );
-  assert.equal(foreign.response.status, 403);
   f.cookies.clear();
-  const anonymous = await f.request("billing/checkout", {
-    paymentKind: "transfer",
+  assert.equal((await f.request("billing/checkout", {})).response.status, 401);
+});
+
+test("free beta config never advertises payments and does not expose provider secrets", async () => {
+  const f = fixture({
+    PAYSTACK_SECRET_KEY: "sk_live_secret",
+    PAYSTACK_CREATOR_PLAN_CODE: "PLN_paid",
   });
-  assert.equal(anonymous.response.status, 401);
-  assert.equal(f.calls.filter((c) => c.name === "checkout").length, 1);
+  const config = await (await f.config.GET()).json();
+  assert.equal(config.accessMode, "free_beta");
+  assert.equal(config.payments, false);
+  assert.doesNotMatch(
+    JSON.stringify(config),
+    /sk_live_secret|PLN_paid|test-server/,
+  );
+});
+
+test("retired trial and billing-check commands cannot call a database grant", async () => {
+  const f = fixture();
+  for (const op of ["trial", "billing_check"])
+    assert.equal((await f.request("command", { op })).response.status, 410);
+  assert.equal(
+    f.calls.some((c) => c.name === "app_command"),
+    false,
+  );
+});
+
+test("a missing free-beta database migration fails visibly instead of showing a paid lock", async () => {
+  const f = fixture();
+  f.state.access = { state: "expired", allowed: false };
+  const result = await f.request("workspace");
+  assert.equal(result.response.status, 503);
+  assert.match(result.value.error, /free beta update is not installed/);
 });
 
 test("payment verification always binds the reference to the authenticated account", async () => {

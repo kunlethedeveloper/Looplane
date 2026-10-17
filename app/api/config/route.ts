@@ -1,3 +1,4 @@
+import { ACCESS_MODE, BILLING_ENABLED } from "@/lib/product";
 export const dynamic = "force-dynamic";
 export async function GET() {
   return Response.json(
@@ -13,10 +14,8 @@ export async function GET() {
         process.env.ALLOW_SIGNUPS === "true" &&
         (process.env.NODE_ENV !== "production" ||
           !!process.env.CAPTCHA_SITE_KEY),
-      payments: !!(
-        process.env.PAYSTACK_SECRET_KEY &&
-        process.env.PAYSTACK_CREATOR_PLAN_CODE
-      ),
+      accessMode: ACCESS_MODE,
+      payments: BILLING_ENABLED,
       captchaSiteKey: process.env.CAPTCHA_SITE_KEY || null,
     },
     { headers: { "Cache-Control": "no-store" } },

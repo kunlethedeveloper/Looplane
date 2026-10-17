@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { AppError, billing } from "./core";
+import { BILLING_ENABLED, FREE_BETA_MESSAGE } from "../lib/product";
+import { stopRenewal } from "./renewals.mjs";
 import {
   validateCharge,
   validateTransfer,
@@ -32,7 +34,7 @@ function key() {
   const value = process.env.PAYSTACK_SECRET_KEY;
   if (!value)
     throw new AppError(
-      "Subscriptions are not available yet. No payment has been taken.",
+      "Previous payment services are unavailable. Please contact support; do not pay again.",
       503,
     );
   return value;
@@ -77,6 +79,7 @@ export async function checkout(
   email: string,
   paymentKind: "subscription" | "transfer" = "subscription",
 ) {
+  if (!BILLING_ENABLED) throw new AppError(FREE_BETA_MESSAGE, 410);
   const mode = providerMode();
   if (paymentKind === "subscription") {
     const plan = await paystack<PlanRecord>(
@@ -177,8 +180,15 @@ export async function verifyPayment(
     return { ok: true };
   }
   if (charge.channel === "bank_transfer")
-    throw new AppError("This transfer has no matching Looplane transfer checkout. Please contact support if you were charged.", 409);
-  if (mapping.already_processed) return { ok: true };
+    throw new AppError(
+      "This transfer has no matching Looplane transfer checkout. Please contact support if you were charged.",
+      409,
+    );
+  if (mapping.already_processed) {
+    if (!BILLING_ENABLED && mapping.billing?.subscription_code)
+      await stopLegacyRenewal(mapping.billing.subscription_code);
+    return { ok: true };
+  }
   if (
     mapping.billing?.customer_code &&
     mapping.billing.customer_code !== charge.customer.customer_code
@@ -274,9 +284,11 @@ export async function verifyPayment(
     status: sub.status,
     cancelled: ["non-renewing", "cancelled", "complete"].includes(sub.status),
   });
+  if (!BILLING_ENABLED) await stopLegacyRenewal(sub.subscription_code);
   return { ok: true };
 }
 export async function manage(userId: string) {
+  if (!BILLING_ENABLED) throw new AppError(FREE_BETA_MESSAGE, 410);
   const b = await billing("own", { user_id: userId });
   if (!b?.subscription_code)
     throw new AppError("No subscription was found.", 404);
@@ -290,18 +302,22 @@ export async function manage(userId: string) {
 export async function cancel(userId: string) {
   const b = await billing("own", { user_id: userId });
   if (!b?.subscription_code) return { ok: true };
-  if (!b.cancel_at_period_end) {
-    await paystack("/subscription/disable", {
-      code: b.subscription_code,
-      token: b.email_token,
-    });
-    await billing("sync", {
-      subscription_code: b.subscription_code,
-      status: "non-renewing",
-      cancelled: true,
-    });
-  }
+  await stopLegacyRenewal(b.subscription_code);
   return { ok: true };
+}
+async function stopLegacyRenewal(code: string) {
+  try {
+    return await stopRenewal(code, {
+      request: (path, data) => paystack<SubscriptionRecord>(path, data),
+      sync: (value) => billing("sync", value),
+    });
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(
+      "We couldn’t confirm that the previous renewal has stopped. Please try again or contact support.",
+      502,
+    );
+  }
 }
 export async function webhook(req: Request) {
   const raw = await req.text();
@@ -364,6 +380,12 @@ export async function webhook(req: Request) {
           sub.status,
         ),
       });
+      if (!BILLING_ENABLED) {
+        const owner = await billing("free_beta_subscription_owner", {
+          subscription_code: sub.subscription_code,
+        });
+        if (owner?.user_id) await stopLegacyRenewal(sub.subscription_code);
+      }
     } else if (event.event === "invoice.payment_failed") {
       /* No verified paid period is extended on failure. */
     } else if (

@@ -101,10 +101,11 @@ const errors: Record<string, string> = {
   RATE_LIMIT: "Too many requests. Please wait before trying again.",
   AUTH_REQUIRED: "Your session has expired. Please log in again.",
   ACCESS_EXPIRED:
-    "Your access has expired. Subscribe for ₦1,000/month to continue.",
+    "Your account cannot access the workspace. Please refresh or contact support.",
   VERIFY_ACCOUNT: "Verify your email address first.",
-  TRIAL_USED:
-    "This email has already used a free trial. You can subscribe or recover your previous account.",
+  BILLING_DISABLED: "Looplane is free during beta. No payment was started.",
+  TRIAL_RETIRED:
+    "Free trials have ended. Verified accounts now have free beta access.",
   POST_LIMIT:
     "Your account's post allowance has been reached. Please check your plan.",
   MUTUAL_LIMIT:
@@ -114,7 +115,7 @@ const errors: Record<string, string> = {
   SELF_MUTUAL: "You cannot add yourself as a mutual.",
   INVALID_REQUEST: "This request is no longer available.",
   OTHER_ACCESS_EXPIRED:
-    "This creator needs an active trial or subscription before accepting a connection.",
+    "This creator must verify their email and have an active account before connecting.",
   ACCOUNT_RESTRICTED: "This account is currently restricted.",
   POST_UNAVAILABLE:
     "This post has expired or is no longer available. Move to the next post.",
@@ -125,7 +126,7 @@ const errors: Record<string, string> = {
   ADMIN_REQUIRED: "Only authorized administrators can access this page.",
   SUBSCRIPTION_EXISTS:
     "You already have a subscription. Use Manage subscription instead.",
-  PAYMENT_MISMATCH: "Your subscription could not be verified.",
+  PAYMENT_MISMATCH: "Your previous payment could not be verified.",
   CANCEL_CARD_RENEWAL:
     "Cancel your automatic card renewal before paying by bank transfer. Your paid time will be kept.",
   MANUAL_ACCESS_ACTIVE:
@@ -138,19 +139,23 @@ export function dbError(e: { message?: string; code?: string } | null) {
   if (key)
     throw new AppError(
       errors[key],
-      key === "RATE_LIMIT"
-        ? 429
-        : key === "AUTH_REQUIRED"
-          ? 401
-          : ["ADMIN_REQUIRED", "ACCESS_EXPIRED", "ACCOUNT_RESTRICTED"].includes(
-                key,
-              )
-            ? 403
-            : 409,
+      ["BILLING_DISABLED", "TRIAL_RETIRED"].includes(key)
+        ? 410
+        : key === "RATE_LIMIT"
+          ? 429
+          : key === "AUTH_REQUIRED"
+            ? 401
+            : [
+                  "ADMIN_REQUIRED",
+                  "ACCESS_EXPIRED",
+                  "ACCOUNT_RESTRICTED",
+                ].includes(key)
+              ? 403
+              : 409,
     );
   if (e.code === "23505")
     throw new AppError(
-      "This username, connection, post, or trial is already registered.",
+      "This username, connection or post is already registered.",
       409,
     );
   if (e.code === "23514" || e.code === "23502" || e.code === "22P02")

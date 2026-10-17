@@ -5,10 +5,12 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import vm from "node:vm";
 import ts from "typescript";
+import { stopRenewal } from "../server/renewals.mjs";
 import {
   database,
   emailMigration,
   transferMigration,
+  freeBetaMigration,
 } from "./database-fixture.mjs";
 
 const require = createRequire(import.meta.url);
@@ -85,10 +87,13 @@ async function snapshot(id) {
 }
 
 // Real adapter + raw-body webhook handler + real PostgreSQL billing functions.
-// Only Paystack's HTTP responses are fixtures; no real money is moved.
-function provider(mode = "test") {
+// This file replays the historical paid release to regression-test its ledger.
+// Explicitly injecting the old policy keeps those tests useful; production's
+// actual policy is checked separately below and in the route/database suites.
+function provider(mode = "test", historicalPaidPolicy = true) {
   const calls = [],
     charges = new Map();
+  const controls = { failDisable: false };
   const customerCode = `CUS_fixture${++sequence}`;
   const subscriptionCode = `SUB_fixture${sequence}`;
   const env = {
@@ -132,7 +137,15 @@ function provider(mode = "test") {
             ? { AppError, billing: bill }
             : name === "./payment-validation"
               ? load("payment-validation")
-              : require(name),
+              : name === "../lib/product"
+                ? {
+                    BILLING_ENABLED: historicalPaidPolicy,
+                    FREE_BETA_MESSAGE:
+                      "Looplane is free during beta. No payment was started.",
+                  }
+                : name === "./renewals.mjs"
+                  ? { stopRenewal }
+                  : require(name),
         fetch: async (url, options) => {
           const path = new URL(url).pathname;
           const body = options.body && JSON.parse(options.body);
@@ -155,6 +168,8 @@ function provider(mode = "test") {
           else if (path === "/subscription") data = [sub];
           else if (path === `/subscription/${subscriptionCode}`) data = sub;
           else if (path === "/subscription/disable") {
+            if (controls.failDisable)
+              throw new Error("Fixture provider outage");
             sub.status = "non-renewing";
             data = {};
           } else throw new Error(`Unexpected provider call: ${path}`);
@@ -205,7 +220,7 @@ function provider(mode = "test") {
       }),
     );
   }
-  return { api, env, calls, charges, setCharge, open, webhook, sub };
+  return { api, env, calls, charges, setCharge, open, webhook, sub, controls };
 }
 
 before(async () => {
@@ -312,7 +327,9 @@ test("a transfer completed within the temporary-account window is accepted", asy
     "UPDATE private.checkouts SET created_at=clock_timestamp()-interval '20 minutes' WHERE reference=$1",
     [ref],
   );
-  f.setCharge(ref, { paid_at: new Date(Date.now() - 20 * 60 * 1000).toISOString() });
+  f.setCharge(ref, {
+    paid_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+  });
   await f.api.verifyPayment(ref, id);
   assert.equal((await payments(id)).length, 1);
   assert.equal((await access(id)).state, "paid");
@@ -516,7 +533,10 @@ test("card checkout still recurs, switching to transfer requires cancellation an
   await f.api.verifyPayment(ref, id);
   assert.equal((await snapshot(id)).billing.auto_renews, true);
   f.setCharge("unrelated-transfer", { channel: "bank_transfer" });
-  await assert.rejects(() => f.api.verifyPayment("unrelated-transfer", id), /no matching Looplane transfer checkout/);
+  await assert.rejects(
+    () => f.api.verifyPayment("unrelated-transfer", id),
+    /no matching Looplane transfer checkout/,
+  );
   await assert.rejects(
     () => f.api.checkout(id, "payer@example.test", "transfer"),
     /CANCEL_CARD_RENEWAL/,
@@ -552,7 +572,10 @@ test("a delayed card payment cannot swallow transfer credit and duplicate comple
   });
   await f.api.verifyPayment(cardRef, id);
   const rows = await payments(id);
-  assert.ok(rows.find((r) => r.payment_kind === "transfer").period_end > new Date(f.sub.next_payment_date));
+  assert.ok(
+    rows.find((r) => r.payment_kind === "transfer").period_end >
+      new Date(f.sub.next_payment_date),
+  );
   await f.api.cancel(id);
   const card = rows.find((r) => r.payment_kind === "subscription");
   await bill("complete", {
@@ -565,18 +588,30 @@ test("a delayed card payment cannot swallow transfer credit and duplicate comple
 });
 
 test("later card subscriptions never regrant manual months that have already been consumed", async () => {
-  const id = await user(), f = provider(), ref = await f.open(id);
-  await db.query("UPDATE private.checkouts SET created_at='2024-01-31T12:00:00Z' WHERE reference=$1", [ref]);
+  const id = await user(),
+    f = provider(),
+    ref = await f.open(id);
+  await db.query(
+    "UPDATE private.checkouts SET created_at='2024-01-31T12:00:00Z' WHERE reference=$1",
+    [ref],
+  );
   f.setCharge(ref, { paid_at: "2024-01-31T12:00:00Z" });
   await f.api.verifyPayment(ref, id);
   const before = (await payments(id))[0];
   assert.equal(before.period_end.toISOString(), "2024-02-29T12:00:00.000Z");
   const cardRef = await f.open(id, "subscription");
-  f.setCharge(cardRef, { channel: "card", plan: "PLN_fixture", authorization: { authorization_code: "AUTH_fixture" } });
+  f.setCharge(cardRef, {
+    channel: "card",
+    plan: "PLN_fixture",
+    authorization: { authorization_code: "AUTH_fixture" },
+  });
   await f.api.verifyPayment(cardRef, id);
-  const after = (await payments(id)).find(r => r.payment_kind === "transfer");
+  const after = (await payments(id)).find((r) => r.payment_kind === "transfer");
   assert.equal(after.period_end.toISOString(), before.period_end.toISOString());
-  assert.equal(Date.parse((await access(id)).ends_at), Date.parse(f.sub.next_payment_date));
+  assert.equal(
+    Date.parse((await access(id)).ends_at),
+    Date.parse(f.sub.next_payment_date),
+  );
 });
 
 test("transfer service checks identity and verified account; deleted owners and ordinary roles cannot claim funds", async () => {
@@ -619,4 +654,126 @@ test("transfer service checks identity and verified account; deleted owners and 
       /permission denied/,
     );
   }
+});
+
+// Real adapter, free-beta policy, both payment methods and no provider I/O.
+test("free-beta adapter blocks new charges and management before reading keys or contacting Paystack", async () => {
+  const id = await user();
+  const f = provider("live", false);
+  for (const kind of ["subscription", "transfer"])
+    await assert.rejects(
+      () => f.api.checkout(id, "payer@example.test", kind),
+      (error) => error.status === 410,
+    );
+  await assert.rejects(
+    () => f.api.manage(id),
+    (error) => error.status === 410,
+  );
+  assert.equal(f.calls.length, 0);
+});
+
+test("free beta reconciles payments already in flight and retries stopping old card renewals", async (t) => {
+  const cardOwner = await user(),
+    transferOwner = await user();
+  const card = provider("test", false),
+    transfer = provider("test", false);
+  // Intents were created by the previous release, before checkout was closed.
+  const cardIntent = await bill("prepare", {
+    user_id: cardOwner,
+    payment_kind: "subscription",
+    provider_mode: "test",
+  });
+  const transferIntent = await bill("prepare", {
+    user_id: transferOwner,
+    payment_kind: "transfer",
+    provider_mode: "test",
+  });
+  card.setCharge(cardIntent.reference, {
+    channel: "card",
+    plan: "PLN_fixture",
+    authorization: { authorization_code: "AUTH_fixture" },
+  });
+  transfer.setCharge(transferIntent.reference);
+  await db.exec(freeBetaMigration);
+  await t.test(
+    "provider outage records a retry, then duplicate fulfilment still stops the renewal",
+    async () => {
+      const event = {
+        event: "charge.success",
+        data: { reference: cardIntent.reference },
+      };
+      card.controls.failDisable = true;
+      await assert.rejects(() => card.webhook(event), /couldn’t confirm/);
+      assert.equal((await payments(cardOwner)).length, 1);
+      assert.equal((await snapshot(cardOwner)).billing.auto_renews, true);
+      assert.equal((await access(cardOwner)).state, "free_beta");
+      const pending = (
+        await db.query(
+          "SELECT processed_at,last_error FROM private.webhook_events ORDER BY received_at DESC LIMIT 1",
+        )
+      ).rows[0];
+      assert.equal(pending.processed_at, null);
+      assert.ok(pending.last_error);
+      card.controls.failDisable = false;
+      await card.webhook(event);
+      assert.equal(card.sub.status, "non-renewing");
+      assert.equal((await snapshot(cardOwner)).billing.auto_renews, false);
+      assert.equal((await payments(cardOwner)).length, 1);
+      const calls = card.calls.length;
+      await card.webhook(event);
+      assert.equal(card.calls.length, calls);
+    },
+  );
+  await t.test(
+    "a previously issued bank transfer is reconciled without a new checkout or access deadline",
+    async () => {
+      await transfer.webhook({
+        event: "charge.success",
+        data: { reference: transferIntent.reference },
+      });
+      await transfer.api.verifyPayment(transferIntent.reference, transferOwner);
+      assert.equal((await payments(transferOwner)).length, 1);
+      assert.deepEqual(await access(transferOwner), {
+        policy: "free_beta",
+        state: "free_beta",
+        allowed: true,
+        ends_at: null,
+      });
+      assert.ok(
+        transfer.calls.every((call) =>
+          call.path.startsWith("/transaction/verify/"),
+        ),
+      );
+      await assert.rejects(
+        () =>
+          bill("prepare", {
+            user_id: transferOwner,
+            payment_kind: "transfer",
+            provider_mode: "test",
+          }),
+        /BILLING_DISABLED/,
+      );
+    },
+  );
+  await t.test(
+    "a signed subscription event stops a known renewal but never cancels an unlinked provider subscription",
+    async () => {
+      card.sub.status = "active";
+      await card.webhook({
+        event: "subscription.create",
+        data: { subscription_code: card.sub.subscription_code },
+      });
+      assert.equal(card.sub.status, "non-renewing");
+      assert.equal((await snapshot(cardOwner)).billing.auto_renews, false);
+      const unrelated = provider("test", false);
+      await unrelated.webhook({
+        event: "subscription.create",
+        data: { subscription_code: unrelated.sub.subscription_code },
+      });
+      assert.equal(
+        unrelated.calls.some((call) => call.path === "/subscription/disable"),
+        false,
+      );
+    },
+  );
 });

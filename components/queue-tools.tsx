@@ -55,7 +55,7 @@ export function QueueTools({ startAddPost }: { startAddPost: () => void }) {
           const { data, now, demo } = latest.current.workspace;
           if (!data) throw new Error("Workspace is still loading.");
           if (!data.access.allowed)
-            throw new Error("An active trial or subscription is required.");
+            throw new Error("A verified, active account is required.");
           return {
             sample: demo,
             posts: activeQueue(data.queue, now).map((p) => ({
@@ -79,7 +79,7 @@ export function QueueTools({ startAddPost }: { startAddPost: () => void }) {
           emptyInput(input);
           const { data } = latest.current.workspace;
           if (!data?.access.allowed)
-            throw new Error("An active trial or subscription is required.");
+            throw new Error("A verified, active account is required.");
           latest.current.startAddPost();
           await new Promise<void>((resolve) =>
             requestAnimationFrame(() => requestAnimationFrame(() => resolve())),

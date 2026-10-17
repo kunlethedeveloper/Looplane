@@ -1,14 +1,25 @@
-# Provider setup and deployment
+# Setup and deployment
 
-## Supabase
+For the existing public Looplane installation, use [FREE-BETA-UPDATE.md](FREE-BETA-UPDATE.md). Preserve the working domain, SMTP sender, CAPTCHA and auth settings.
 
-Create separate staging and production Supabase projects. Keep signup disabled during setup. For a fresh project, apply all three migrations in filename order with the SQL editor or migration CLI. Existing installations should apply only migrations not already installed: first [the email update](EMAIL-ONLY-UPDATE.md), then [the bank-transfer update](BANK-TRANSFER-UPDATE.md). Apply `202610060001_bank_transfer.sql` before deploying the transfer UI/backend. It requires the real Supabase auth schema; the auth fixture in tests is not production authentication.
+## Database
 
-Keep `private` out of exposed API schemas and do not grant clients table access. Set the URL, publishable/anon key and server-only secret/service-role key from Project Settings. Enable email/password auth, mandatory email confirmation. Disable the Phone provider; no SMS is used. Set minimum password length 12; enable leaked-password protection if supported by your plan.
+Fresh Supabase projects apply these complete files in order:
 
-Configure custom SMTP with a verified sender domain and monitoring. This installation already uses Resend with `no-reply@auth.trylooplane.com`. Preserve the working sender and templates when updating. No Twilio credentials, phone OTPs, or SMS billing are needed for this email-only flow.
+1. `202609180001_looplane.sql`
+2. `202610050001_email_beta.sql`
+3. `202610060001_bank_transfer.sql`
+4. `202610170001_free_beta.sql`
 
-Set Supabase Site URL to the exact HTTPS `APP_URL` and explicitly allow `/verify-email` and `/reset-password` redirects. Avoid wildcard production redirects. Customize email templates to exchange hashes on the backend:
+Existing installations apply only unapplied migrations. Never rerun the original schema or delete tables to update. Run `supabase/checks/free-beta-readiness.sql`; expect eight PASS rows. Use a staging project first and keep a restorable production backup.
+
+Keep `private` out of exposed API schemas. Do not grant table access to clients. The database owns authorization, account status, free-beta access, quotas and post expiry.
+
+## Authentication and email
+
+Use Supabase email/password auth with mandatory email confirmation. Keep the Phone provider disabled; no SMS is used. Set minimum password length 12. Use custom SMTP with a verified sender and provider rate limits. This installation already uses Resend with `no-reply@auth.trylooplane.com`; preserve the working sender and templates.
+
+Set Site URL to the exact canonical HTTPS `APP_URL` and allow the email verification/recovery URLs. For this installation, preserve `https://www.trylooplane.com` if that is the configured canonical origin. Avoid wildcard production redirects.
 
 ```html
 <!-- Confirm signup -->
@@ -21,50 +32,46 @@ Set Supabase Site URL to the exact HTTPS `APP_URL` and explicitly allow `/verify
 >
 ```
 
-Enable Cloudflare Turnstile in Supabase Auth, configure its secret there, and set the matching public `CAPTCHA_SITE_KEY` in the app. Add the app's hostnames to the Turnstile widget. Set provider signup/recovery rate limits too: Supabase's public endpoint can be called directly. Production signup fails closed if `CAPTCHA_SITE_KEY` is missing. Provider CAPTCHA configuration must also be checked; a public site key alone does not validate tokens.
+Enable Turnstile in Supabase Auth and put its secret there. Set the matching public `CAPTCHA_SITE_KEY` in the application and allow the app hostname in the widget. Production signup fails closed without it. Supabase must validate the tokens; setting the public key alone is insufficient. Configure provider-direct signup/recovery throttles too.
 
-A new account receives seven days automatically after verified email. A retained email fingerprint prevents another trial for that email, including after account deletion. A different email may obtain another trial; email verification is not proof of a unique person. Keep existing trial/payment records and the DB HMAC secret. No invitation code or admin approval is needed.
+After verification, an active account has free-beta access with no deadline. No trial or payment setup is required. Suspending the account still blocks activity.
 
-Official setup: [Supabase CAPTCHA](https://supabase.com/docs/guides/auth/auth-captcha) and [Cloudflare Turnstile widget setup](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/).
+## Environment
 
-## Paystack
+| Variable                     | Purpose                                                                       |
+| ---------------------------- | ----------------------------------------------------------------------------- |
+| `APP_URL`                    | Canonical origin, no trailing slash; local default `http://localhost:3000`    |
+| `ALLOW_SIGNUPS`              | `true` to accept new accounts after setup; `false` during initial setup       |
+| `SUPABASE_URL`               | Project API URL                                                               |
+| `SUPABASE_PUBLISHABLE_KEY`   | Public/anon project key                                                       |
+| `SUPABASE_SECRET_KEY`        | Server-only secret/service-role key                                           |
+| `SECURITY_HMAC_KEY`          | Random 32+ character secret for rate fingerprints and recovery cookies        |
+| `CAPTCHA_SITE_KEY`           | Public Turnstile key; provider secret is configured in Supabase               |
+| `PAYSTACK_SECRET_KEY`        | Optional for new free-only projects; retain for previous billing/cancellation |
+| `PAYSTACK_CREATOR_PLAN_CODE` | Retain if reconciling payments from the previous paid plan                    |
 
-Activate and verify your own business account. Start in test mode. Create a **monthly Creator plan for ₦1,000** (enter `1000` in the dashboard's NGN amount field; the API uses `100000` kobo). Set `PAYSTACK_SECRET_KEY` and matching `PAYSTACK_CREATOR_PLAN_CODE`. Cards use that plan for automatic monthly renewal. Bank transfer uses a separate one-time checkout with `channels: ["bank_transfer"]` and no provider plan. Bank/card details stay with Paystack. No new environment variable or second Paystack plan is needed.
+No new environment variable is needed for free beta. Existing `ALLOW_SIGNUPS=true` can remain true. It controls registration, not whether accounts pay. Never change it to false merely to remove billing. Never expose server keys with `NEXT_PUBLIC_` or commit `.env.local`.
 
-Set `https://YOUR_DOMAIN/api/webhooks/paystack` as webhook URL in the matching environment. It must be publicly reachable without the private review site's owner gateway. The callback is `/app/subscription`. Configure provider subscription/customer emails.
+## Existing payments
 
-The backend verifies exact raw-body signatures and independently verifies transactions. Renewal invoices must correlate to those transactions. Failed payments grant no extra time. Failed webhook processing remains in `private.webhook_events` and returns failure so Paystack can retry. Monitor and replay delayed events through provider tools; do not grant access from screenshots or frontend success callbacks.
+Follow the renewal audit and cancellation steps in the free-beta rollout guide. Do not remove working Paystack credentials or the production webhook until previous subscriptions and pending financial events are handled. Keep the endpoint public at `APP_URL/api/webhooks/paystack`. New checkouts and provider management links are blocked in both the API and adapter, and new intent creation is blocked by PostgreSQL.
 
-Transfer access starts at verified payment time and lasts one calendar month in UTC, or is added after existing paid time on early renewal. An active free trial is not another paid period. Transfer renewals are manual. Cancel card renewal before switching to transfer; starting a new recurring card subscription while prepaid transfer access remains is blocked to avoid overlapping charges. Read the update guide for pending transfers, refunds and live-provider tests. Enable Pay with Transfer for your eligible Nigerian Paystack account; channel availability must be checked in real checkout.
+No Paystack business/plan setup is required for a new installation that has no billing history. Historical transaction amounts and dates are retained; they no longer determine access.
 
-Test real test-mode checkout, renewal, failure, cancellation, duplicate/reordered events, refund and account deletion with billing. Paystack states failed subscription charges are not automatically retried; explain card-update/recovery through subscription management. Delayed invoice reconciliation currently needs an operator. Official references: [transactions](https://paystack.com/docs/api/transaction/), [subscriptions](https://paystack.com/docs/payments/subscriptions/), [webhooks](https://paystack.com/docs/payments/webhooks/).
+## Vercel / Next.js
 
-## Environment and secrets
+Use the existing GitHub project and Vercel deployment. Select Next.js, install `pnpm install --frozen-lockfile`, build `pnpm build:next`, output `.next`. Set environment values in Vercel project settings, then redeploy when changing them. Keep the existing custom domain and production branch. For a Node server, use `pnpm build:next` and `pnpm start:next` behind HTTPS.
 
-Use `.env.example`. Set values in hosting secret settings; never use NEXT_PUBLIC_ for secrets. `APP_URL` is the canonical origin with no trailing slash. Generate `SECURITY_HMAC_KEY` using `openssl rand -hex 32` or equivalent. Rotation invalidates recovery grants/rate fingerprints, not trial claims.
-
-The separate DB trial HMAC secret is created once in `private.secrets`. Retained fingerprints depend on it. Back it up encrypted, restrict access, and do not delete/rotate it without a deliberate migration plan.
-
-Keep `ALLOW_SIGNUPS=false` until launch gates pass; existing login/billing handling can continue. Also disable Supabase direct signup while closed. Missing required auth configuration intentionally produces a labeled demo, not fake live accounts.
-
-## Deploy Next.js
-
-Use a commercial Next.js hosting plan suitable for a paid SaaS. Import source, use Node 22+, install with the checked-in pnpm lockfile, select Next.js and override build command to `pnpm build:next`. Set required environment values. Output is `.next`; Sites has its own separate build path.
-
-For a Node server, run `pnpm build:next` then `pnpm start:next` behind a TLS reverse proxy that strips untrusted forwarded-IP headers. Production cookies require HTTPS. Never cache account/API responses publicly.
-
-The Sites review deployment is private and uses the included Vinext adapter with no provider secrets. Public launch needs a public origin, configured providers and completed release QA. Keep the review audience private and reuse its existing project identity when updating it.
+Run tests, typecheck and lint before deployment. Run `node tests/http-smoke.mjs` after building for a local production HTTP check. Then test the real hosted signup/email/queue flow with two accounts, including an old expired account. Local fixtures do not prove provider delivery or a live rollout.
 
 ## Administration and maintenance
 
-Bootstrap an administrator in a trusted SQL session using their verified user UUID:
+Bootstrap a dedicated admin with a verified UUID in a trusted SQL session:
 
 ```sql
 update private.profiles set role='admin' where id='YOUR_VERIFIED_USER_UUID';
 ```
 
-Use a dedicated strong account. Add and test MFA enforcement before granting access to real customer data; an MFA enrollment UX is not included. Ordinary profile updates cannot promote a role. Admin V1 supports metrics/recent users/suspension, with richer operational reporting deferred.
+The admin screen shows free-beta users, account/content totals, historical revenue and local legacy renewals requiring review. Role/session checks and auditing remain enforced. Admin MFA enforcement needs a separate implementation before broad customer-data access.
 
-Prune rate-limit rows older than two days hourly. Monitor unprocessed webhooks and provider errors. Expiry never relies on maintenance jobs. Define notification/event retention, anonymized financial retention, trial-claim retention and purge jobs with your business/legal requirements. Enable backups and prove a staging restore. Use redacted logs and uptime/error alerts.
-
-Finally, complete the launch checklist, publish final privacy/terms and a real business/support contact, enable Supabase signup and set `ALLOW_SIGNUPS=true`. Begin with a limited launch. The implementation does not constitute a penetration test or legal/platform-policy clearance.
+Prune old rate-limit rows, monitor failed webhooks and provider usage, test backup restores, and define retention/purge policies for events, historical claims and financial records. Queue expiry works without cron. The public beta is free for users; hosting, email and database usage may still incur operator costs.

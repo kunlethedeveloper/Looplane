@@ -1,5 +1,7 @@
 # Add bank transfer to your existing Looplane app
 
+> Historical release guide. Paid/trial setup below is superseded by [FREE-BETA-UPDATE.md](FREE-BETA-UPDATE.md). Apply historical migrations in order for a fresh database, then apply the free-beta migration. Do not re-enable checkout.
+
 This update adds **Pay by bank transfer · ₦1,000** alongside card subscriptions.
 
 - Card: automatic monthly renewal, with cancellation controls.

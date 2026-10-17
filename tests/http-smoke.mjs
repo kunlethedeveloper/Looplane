@@ -74,8 +74,15 @@ try {
       assert.ok(html.includes("Unlimited mutuals"));
       assert.ok(html.includes("Unlimited daily posts"));
       assert.ok(!html.includes("up to two posts"));
+      assert.ok(html.includes("Free during beta"));
+      assert.ok(html.includes("Join the free beta"));
+      assert.ok(!html.includes("₦1,000"));
+      assert.ok(!html.includes("7-day trial"));
     }
   }
+  const config = await (await fetch(base + "/api/config")).json();
+  assert.equal(config.payments, false);
+  assert.equal(config.accessMode, "free_beta");
   const old = await fetch(base + "/verify-phone", { redirect: "manual" });
   assert.equal(old.status, 307);
   assert.equal(old.headers.get("location"), "/app");
@@ -89,7 +96,7 @@ try {
     assert.equal(response.headers.get("cache-control"), "private, no-store");
   }
   console.log(
-    "PASS: eight production HTTP pages, email-only signup markup, unlimited pricing, legacy phone redirect and retired SMS endpoints.",
+    "PASS: eight production HTTP pages, email-only signup markup, free-beta copy and config, legacy phone redirect and retired SMS endpoints.",
   );
 } finally {
   child.kill();
