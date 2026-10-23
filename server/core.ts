@@ -98,6 +98,20 @@ export async function session(): Promise<{
   return { client, user: result.data.user, session: result.data.session };
 }
 const errors: Record<string, string> = {
+  TRACKING_INVITE_REQUIRED:
+    "Automatic X tracking is limited to ten approved beta testers. Ask the Looplane team for access.",
+  TRACKING_LIMIT:
+    "You can track up to 100 X accounts in this beta. Remove one to add another.",
+  TRACKING_DUPLICATE: "You are already tracking this X account.",
+  TRACKING_PAUSED: "Automatic tracking is paused. Your saved progress is safe.",
+  TRACKING_SEATS_FULL:
+    "All ten API beta places are taken. Remove a tester before adding another.",
+  TRACKING_USER_NOT_READY:
+    "Use the Looplane username of an active account with a verified email address.",
+  TRACKING_LEASE_REQUIRED:
+    "This refresh has ended. Return to your queue to continue checking for posts.",
+  TRACKING_HANDLE_UNSUPPORTED:
+    "Automatic tracking currently supports X usernames with 2–15 letters, numbers or underscores.",
   RATE_LIMIT: "Too many requests. Please wait before trying again.",
   AUTH_REQUIRED: "Your session has expired. Please log in again.",
   ACCESS_EXPIRED:
@@ -149,6 +163,7 @@ export function dbError(e: { message?: string; code?: string } | null) {
                   "ADMIN_REQUIRED",
                   "ACCESS_EXPIRED",
                   "ACCOUNT_RESTRICTED",
+                  "TRACKING_INVITE_REQUIRED",
                 ].includes(key)
               ? 403
               : 409,

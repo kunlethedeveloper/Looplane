@@ -16,6 +16,7 @@ import {
   normalizeHandle,
   DAY,
   type Workspace,
+  type TrackingStatus,
 } from "@/lib/domain";
 type Store = {
   data: Workspace | null;
@@ -34,6 +35,7 @@ export type ClientConfig = {
   configured: boolean;
   signupsEnabled: boolean;
   captchaSiteKey?: string;
+  trackingEnabled?: boolean;
 };
 export type AccountDetails = {
   email: string;
@@ -102,6 +104,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (result.profile?.onboarded === false && location.pathname === "/app") {
         router.replace("/onboarding");
         return;
+      }
+      if (config.trackingEnabled) {
+        // A tracking rollout failure must not lock the existing free workspace.
+        try {
+          result.tracking = await api<TrackingStatus>("tracking/status");
+        } catch {
+          result.tracking = undefined;
+        }
       }
       setData(result);
       offset.current = Date.parse(result.server_now) - Date.now();

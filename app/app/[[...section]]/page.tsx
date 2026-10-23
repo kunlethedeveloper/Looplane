@@ -17,6 +17,7 @@ export default async function Page({
       "settings",
       "notifications",
       "admin",
+      "tracking",
     ].includes(page)
   )
     notFound();

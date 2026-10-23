@@ -46,6 +46,12 @@ import {
 import { Captcha } from "./captcha";
 import { AddDialog, ConfirmAction } from "@/components/workspace-dialogs";
 import {
+  ImportedQueue,
+  TrackedAccountsPage,
+  TrackingHistory,
+  TrackingAdmin,
+} from "@/components/x-tracking";
+import {
   activeQueue,
   ago,
   remaining,
@@ -108,8 +114,12 @@ export function WorkspaceScreen({ section }: { section: string }) {
     subscription: <FreeBetaAccess />,
     notifications: <Notifications />,
     admin: <Admin />,
+    tracking: <TrackedAccountsPage />,
   };
-  if (!data.access.allowed && ["queue", "mutuals"].includes(section))
+  if (
+    !data.access.allowed &&
+    ["queue", "mutuals", "tracking"].includes(section)
+  )
     return (
       <>
         <Heading
@@ -151,6 +161,38 @@ export function WorkspaceScreen({ section }: { section: string }) {
   return views[section];
 }
 function Queue() {
+  const { data, demo } = useWorkspace();
+  const [circle, setCircle] = useState(false);
+  if (demo || !data?.tracking?.enrolled) return <CircleQueue />;
+  return (
+    <>
+      <div
+        className="mb-6 flex flex-wrap gap-2"
+        role="group"
+        aria-label="Post source"
+      >
+        <Button
+          size="sm"
+          variant={circle ? "ghost" : "default"}
+          aria-pressed={!circle}
+          onClick={() => setCircle(false)}
+        >
+          Tracked X accounts
+        </Button>
+        <Button
+          size="sm"
+          variant={circle ? "default" : "ghost"}
+          aria-pressed={circle}
+          onClick={() => setCircle(true)}
+        >
+          Looplane circle
+        </Button>
+      </div>
+      {circle ? <CircleQueue /> : <ImportedQueue />}
+    </>
+  );
+}
+function CircleQueue() {
   const { data, demo, now, command, busy } = useWorkspace();
   const [tab, setTab] = useState("pending"),
     [dialog, setDialog] = useState<"mutual" | null>(null);
@@ -762,6 +804,38 @@ function Posts() {
   );
 }
 function HistoryPage() {
+  const { data } = useWorkspace();
+  const [circle, setCircle] = useState(false);
+  if (!data?.tracking?.enrolled) return <CircleHistory />;
+  return (
+    <>
+      <div
+        className="mb-6 flex flex-wrap gap-2"
+        role="group"
+        aria-label="History source"
+      >
+        <Button
+          size="sm"
+          variant={circle ? "ghost" : "default"}
+          aria-pressed={!circle}
+          onClick={() => setCircle(false)}
+        >
+          Tracked X posts
+        </Button>
+        <Button
+          size="sm"
+          variant={circle ? "default" : "ghost"}
+          aria-pressed={circle}
+          onClick={() => setCircle(true)}
+        >
+          Looplane circle
+        </Button>
+      </div>
+      {circle ? <CircleHistory /> : <TrackingHistory />}
+    </>
+  );
+}
+function CircleHistory() {
   const { data, now, demo } = useWorkspace();
   const [search, setSearch] = useState(""),
     [filter, setFilter] = useState("7");
@@ -1406,6 +1480,7 @@ function Admin() {
         title="Workspace overview."
         subtitle="Essential account and system activity."
       />
+      <TrackingAdmin />
       {error && <p className="form-error">{error}</p>}
       <div className="admin-metrics">
         {Object.entries(report?.metrics || {}).map(([k, v]) => (

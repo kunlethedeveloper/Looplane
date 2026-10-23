@@ -16,6 +16,7 @@ export async function GET() {
           !!process.env.CAPTCHA_SITE_KEY),
       accessMode: ACCESS_MODE,
       payments: BILLING_ENABLED,
+      trackingEnabled: process.env.X_TRACKING_ENABLED === "true",
       captchaSiteKey: process.env.CAPTCHA_SITE_KEY || null,
     },
     { headers: { "Cache-Control": "no-store" } },

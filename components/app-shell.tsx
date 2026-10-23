@@ -50,13 +50,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     path = usePathname(),
     [dialog, setDialog] = useState<"post" | "mutual" | null>(null);
   const href = (s: string) => s + (demo ? "?demo=1" : "");
+  const menu = nav.map((n) =>
+    n.href === "/app/mutuals" && data?.tracking?.enrolled
+      ? {
+          ...n,
+          href: "/app/tracking",
+          label: "Tracked accounts",
+          short: "Tracking",
+        }
+      : n,
+  );
   const active = (s: string) => path === s;
   const title =
-    nav.find((n) => active(n.href))?.label ||
+    menu.find((n) => active(n.href))?.label ||
     {
       subscription: "Free beta access",
       notifications: "Notifications",
       admin: "Administration",
+      tracking: "Tracked accounts",
     }[path.split("/").pop() || ""] ||
     "Workspace";
   return (
@@ -70,13 +81,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <SidebarContent>
           <div className="sidebar-caption">YOUR WORKSPACE</div>
           <SidebarMenu>
-            {nav.slice(0, 4).map((n) => (
+            {menu.slice(0, 4).map((n) => (
               <SidebarMenuItem key={n.href}>
                 <SidebarMenuButton asChild isActive={active(n.href)}>
                   <Link href={href(n.href)}>
                     <n.icon />
                     <span>{n.label}</span>
-                    {n.href === "/app" && data && (
+                    {n.href === "/app" && data && !data.tracking?.enrolled && (
                       <span className="ml-auto text-xs">
                         {
                           data.queue.filter(
@@ -92,7 +103,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </SidebarMenu>
           <div className="sidebar-caption mt-8">ACCOUNT</div>
           <SidebarMenu>
-            {nav.slice(4).map((n) => (
+            {menu.slice(4).map((n) => (
               <SidebarMenuItem key={n.href}>
                 <SidebarMenuButton asChild isActive={active(n.href)}>
                   <Link href={href(n.href)}>
@@ -167,13 +178,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {initials(data?.profile.name || "You")}
             </span>
-            <Button
-              onClick={() => setDialog("post")}
-              disabled={!data || !data.access.allowed}
-            >
-              <Plus />
-              Add post
-            </Button>
+            {data?.tracking?.enrolled ? (
+              <Button asChild>
+                <Link href="/app/tracking">
+                  <Plus />
+                  Track account
+                </Link>
+              </Button>
+            ) : (
+              <Button
+                onClick={() => setDialog("post")}
+                disabled={!data || !data.access.allowed}
+              >
+                <Plus />
+                Add post
+              </Button>
+            )}
           </div>
         </header>
         {demo && (
@@ -206,7 +226,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </main>
         ) : null}
         <nav className="mobile-nav" aria-label="Workspace navigation">
-          {nav.map((n) => (
+          {menu.map((n) => (
             <Link
               className={active(n.href) ? "active" : ""}
               key={n.href}

@@ -23,6 +23,44 @@ export type Post = {
   completed_at?: string | null;
   skipped_at?: string | null;
   removed_at?: string | null;
+  source?: "tracked";
+};
+export type TrackingStatus = {
+  version: number;
+  enabled: boolean;
+  configured: boolean;
+  enrolled: boolean;
+  limit: number;
+  count: number;
+  interval_minutes: number;
+  last_run_at: string | null;
+  paused_reason: string | null;
+  server_now: string;
+  mode?: "on_demand";
+  provider?: "twittrapi";
+  daily_refresh_limit?: number;
+  refreshes_used?: number;
+  refresh_resets_at?: string;
+  active_refresh?: TrackingRefresh | null;
+};
+export type TrackingRefresh = {
+  id?: string;
+  status: string;
+  retry_at?: string;
+  resets_at?: string;
+  refreshes_used?: number;
+  daily_limit?: number;
+  requests?: number;
+  imported?: number;
+};
+export type TrackedAccount = {
+  id: string;
+  handle: string;
+  name: string;
+  status: "pending" | "active" | "unavailable";
+  last_checked_at: string | null;
+  profile_checked_at: string | null;
+  last_error: string | null;
 };
 export type Mutual = {
   id: string;
@@ -33,6 +71,7 @@ export type Mutual = {
   incoming?: boolean;
 };
 export type Workspace = {
+  tracking?: TrackingStatus;
   profile: Profile;
   queue: Post[];
   posts: Post[];
